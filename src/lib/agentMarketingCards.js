@@ -19,6 +19,7 @@
 // notice bar; no card puts anything inside it.
 const fs = require("fs");
 const sharp = require("sharp");
+const { logoPlate } = require("./agentMarketingLogo");
 
 const CANVAS = {
   portrait: {
@@ -338,7 +339,7 @@ async function applySourceCredit(pngPath, canvas, text, params, { withFade = tru
   });
 }
 
-async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true, bare = false, maxW }) {
+async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true, bare = false, maxW, logo }) {
   const name = agent.name || "";
   const brokerage = String(agent.brokerage || "").toUpperCase();
   const r = cv.hs / 2;
@@ -365,6 +366,12 @@ async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = 
   if (bare) return out;   // the same card without the lockup's words, drawn only to measure what is behind them
   out += T(x, barTop + nameSize * 0.86, name, { size: nameSize, weight: 600, fill: "#FFFFFF" });
   brkLines.forEach((l, i) => { out += T(x, barTop + nameSize + brkSize + 22 + i * brkLH, l, { size: brkSize, weight: 500, family: B(), fill: "#FFFFFF", spacing: brkSpacing, opacity: 0.95 }); });
+  // The subscriber's logo, to the right of the name block in the same row (only beside the headshot lockup; see agentMarketingLogo.js).
+  if (logo && logo.buf && circle && hsBuf && align === "left") {
+    const lp = await logoPlate(logo.buf, { x0: x + textW + 48, x1: logo.x1, cy, maxH: Math.round(cv.hs * 0.6) });
+    out += lp.svg;
+    if (lp.warning && logo.warnings) logo.warnings.push(lp.warning);
+  }
   return out;
 }
 
@@ -432,6 +439,7 @@ async function openingSvg(p, cv) {
     if (y <= cv.bottomLimit) break;
   }
   const L = layout;
+  const logoWarnings = [];
   const lockTop = nb.top - (isPortrait(cv) ? 0 : 0);
   const lockCy = cv.lockupCy;
   const pres = presBuf ? await presenterParts(cv, pal, presBuf, agent, !!p.bareLockup) : null;
@@ -446,11 +454,12 @@ async function openingSvg(p, cv) {
   ${L.eyeLines.map((l, i) => T(X, L.eyeBase + i * L.es * 1.5, l, { size: L.es, weight: 500, family: B(), fill: pal.ink, spacing: 5 })).join("\n  ")}
   <rect x="${X}" y="${L.rule3}" width="90" height="3" fill="${pal.gold}"/>
   ${pres ? pres.svg : agent.name ? lockPlate(cv, pal, p, lockCy, X) : ""}
-  ${pres ? "" : agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true, bare: !!p.bareLockup }) : ""}
+  ${pres ? "" : agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true, bare: !!p.bareLockup, logo: { buf: p.logoBuf, x1: cv.w - X, warnings: logoWarnings } }) : ""}
   ${nb.svg}
 </svg>`;
+  const warned = [...(notice ? [] : ["no MetroList notice (noNotice was set)"]), ...logoWarnings.map((w) => "logo: " + w)];
   if (pres) return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: pres.headshot, lockRegion: pres.lockRegion, stackRight: X + cv.maxW + 44 };
-  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
+  return { svg, warnings: warned, textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Closing ---------------------------------------------------------------------
@@ -491,12 +500,13 @@ async function closingSvg(p, cv) {
   // Lockup: headshot variant sits bottom-left like the opening; portrait variant leaves the portrait zone clear
   // and puts the name block bottom-right.
   let lock = "";
+  const logoWarnings = [];
   const pres = presBuf ? await presenterParts(cv, pal, presBuf, agent, !!p.bareLockup) : null;
   if (pres) lock = pres.svg;
   else if (agent.name) {
     // 9:16: portrait zone is bottom-left, so the name block goes bottom-right. 16:9: portrait zone is the
     // right half, so the name block stays bottom-left (no circle).
-    if (variant !== "portrait") lock = await lockup(cv, pal, agent, hs, { cx: X, cy: cv.lockupCy, circle: true, bare: !!p.bareLockup });
+    if (variant !== "portrait") lock = await lockup(cv, pal, agent, hs, { cx: X, cy: cv.lockupCy, circle: true, bare: !!p.bareLockup, logo: { buf: p.logoBuf, x1: cv.w - X, warnings: logoWarnings } });
     else if (isPortrait(cv)) lock = await lockup(cv, pal, agent, null, { cx: cv.w - cv.marginX, cy: 1480, align: "right", circle: false });
     else lock = await lockup(cv, pal, agent, null, { cx: X + 26, cy: cv.lockupCy, circle: false });
   }
@@ -513,7 +523,7 @@ async function closingSvg(p, cv) {
   ${lock}
   ${nb.svg}
 </svg>`;
-  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, lockRegion: pres ? pres.lockRegion : undefined, headshot: pres ? pres.headshot : hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
+  return { svg, warnings: [...(notice ? [] : ["no MetroList notice (noNotice was set)"]), ...logoWarnings.map((w) => "logo: " + w)], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, lockRegion: pres ? pres.lockRegion : undefined, headshot: pres ? pres.headshot : hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Playfair's default figures are old-style (a "4" drops below the line). librsvg can't switch the font

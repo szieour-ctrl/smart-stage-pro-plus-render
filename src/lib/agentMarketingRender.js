@@ -112,7 +112,7 @@ function creditFor(m, scene) {
   return text && isMiddle && Array.isArray(c.scenes) && c.scenes.includes(scene.n) && scene.source_role === "article" ? text : "";
 }
 function noSourceLine(m) { return !!m && m.notice_required === false && m.no_source_line === true && !(m.source_line && m.source_line.text); }
-function cardParams(m, scene, headshotBuf, style, canvas) {
+function cardParams(m, scene, headshotBuf, style, canvas, logoBuf) {
   const b = m.brand || {};
   const brand = style ? { border: b.border } : { primary: b.primary, secondary: b.secondary, border: b.border, font: b.font };
   // A web-research Reel carries a code-built source line instead of the MetroList notice (notice_required:false); the card's footer
@@ -123,7 +123,7 @@ function cardParams(m, scene, headshotBuf, style, canvas) {
   if (m.notice_required === false && !noSource && !(sl && sl.text)) throw new Error("This Reel has no source line and no MetroList notice; one of them is required.");
   // A MetroList Market Summary has no date range, only its printed publication line; the Netlify-built notice text carries that line word for word.
   const printed = !sl && m.notice && m.notice.disclosure && m.notice.text ? m.notice.text : null;
-  const common = { period: sl || printed ? undefined : m.notice && m.notice.period, ...(printed ? { noticeText: printed } : {}), ...(sl ? { noticeText: sl.text, sourceLabel: sl.label || "Sources" } : {}), brand, agent: b.agent, headshotBuf, style: style || undefined };
+  const common = { period: sl || printed ? undefined : m.notice && m.notice.period, ...(printed ? { noticeText: printed } : {}), ...(sl ? { noticeText: sl.text, sourceLabel: sl.label || "Sources" } : {}), brand, agent: b.agent, headshotBuf, ...(logoBuf ? { logoBuf } : {}), style: style || undefined };
   return { ...scene.data, ...common, ...(noSource ? { noNotice: true, hideFooter: true } : {}), disclosure: disclosureFor(m, scene, canvas), ...(creditFor(m, scene) ? { hideFooter: true } : {}) };
 }
 /** Zones where words sit directly on the picture (opaque panels and the notice bar are not part of it). */
@@ -149,7 +149,7 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
   const droppable = { closing: ["tagline", "support"], opening: ["eyebrow"] }[kind] || [];
   const dropped = [];
   const paramsNow = async () => {
-    const params = { ...cardParams(m, scene, headshotBuf, style, canvas), ...lay, ...(scene.layout_options || {}) };
+    const params = { ...cardParams(m, scene, headshotBuf, style, canvas, opts.logoBuf), ...lay, ...(scene.layout_options || {}) };
     if (opts.bigHeadshot) params.bigHeadshot = true;
     if (opts.presenterBuf && (kind === "opening" || kind === "closing")) { params.presenter = true; params.presenterBuf = opts.presenterBuf; }
     if (lockScrim) params.lockScrim = lockScrim;
@@ -313,6 +313,11 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
     if (m.brand && m.brand.presenter_key) { try { presenterBuf = await fetchAsset(m.brand.presenter_key); await sharp(presenterBuf).metadata(); } catch (e) { presenterBuf = null; warnings.push("the approved pose could not be read; the headshot circle is shown"); } }
     // Nov 29, 2026 (Sam): the subscriber chooses per card. brand.presenter_roles lists the cards that show the seated frame ("opening", "closing"); the other keeps the headshot circle.
     const presenterRoles = Array.isArray(m.brand && m.brand.presenter_roles) ? m.brand.presenter_roles : ["opening", "closing"];
+    // The subscriber's logo is optional: a missing or unreachable one only adds a warning; the Reel is made without it.
+    let logoBuf = null;
+    if (m.brand && m.brand.logo_key) {
+      try { logoBuf = await fetchAsset(m.brand.logo_key); } catch (e) { warnings.push("The logo could not be downloaded, so the Reel was made without it."); }
+    }
     const narrationPath = path.join(workDir, "narration.mp3");
     fs.writeFileSync(narrationPath, await fetchAsset(m.audio.narration_key));
     const total = m.scenes[m.scenes.length - 1].window.end;
@@ -387,7 +392,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
         }
         // With the scene's own picture talking, the card carries no headshot badge or seated frame: the person is the picture.
         const onScene = !!sceneLip[sc.n];
-        const r = await renderSceneCard(m, onScene ? sceneCardText(sc) : sc, canvas, onScene ? null : headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: onScene ? null : presenterFor(presenterBuf, presenterRoles, i, last) });
+        const r = await renderSceneCard(m, onScene ? sceneCardText(sc) : sc, canvas, onScene ? null : headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, logoBuf, presenterBuf: onScene ? null : presenterFor(presenterBuf, presenterRoles, i, last) });
         (checks.style = checks.style || {})[`${format}_${sc.n}`] = { style: r.style, legibility: r.legibility && r.legibility.ratioOfInkPixels };
         r.warnings.forEach((w) => warnings.push(`${format} scene ${sc.n}: ${w}`));
         // Anything that stops the clip from being used leaves the still headshot and is reported.
