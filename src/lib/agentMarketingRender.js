@@ -111,17 +111,20 @@ function creditFor(m, scene) {
   const isMiddle = scene && !/^(opening|closing)_/.test(scene.composition || "");
   return text && isMiddle && Array.isArray(c.scenes) && c.scenes.includes(scene.n) && scene.source_role === "article" ? text : "";
 }
+function noSourceLine(m) { return !!m && m.notice_required === false && m.no_source_line === true && !(m.source_line && m.source_line.text); }
 function cardParams(m, scene, headshotBuf, style, canvas) {
   const b = m.brand || {};
   const brand = style ? { border: b.border } : { primary: b.primary, secondary: b.secondary, border: b.border, font: b.font };
   // A web-research Reel carries a code-built source line instead of the MetroList notice (notice_required:false); the card's footer
   // names the publishers, not MetroList.
   const sl = m.notice_required === false ? m.source_line : null;
-  if (m.notice_required === false && !(sl && sl.text)) throw new Error("This Reel has no source line and no MetroList notice; one of them is required.");
+  // A professional-introduction or education Reel has nothing to cite (Nov 28, 2026): the manifest says so explicitly with no_source_line, and no notice, source line or footer label is drawn.
+  const noSource = noSourceLine(m);
+  if (m.notice_required === false && !noSource && !(sl && sl.text)) throw new Error("This Reel has no source line and no MetroList notice; one of them is required.");
   // A MetroList Market Summary has no date range, only its printed publication line; the Netlify-built notice text carries that line word for word.
   const printed = !sl && m.notice && m.notice.disclosure && m.notice.text ? m.notice.text : null;
   const common = { period: sl || printed ? undefined : m.notice && m.notice.period, ...(printed ? { noticeText: printed } : {}), ...(sl ? { noticeText: sl.text, sourceLabel: sl.label || "Sources" } : {}), brand, agent: b.agent, headshotBuf, style: style || undefined };
-  return { ...scene.data, ...common, disclosure: disclosureFor(m, scene, canvas), ...(creditFor(m, scene) ? { hideFooter: true } : {}) };
+  return { ...scene.data, ...common, ...(noSource ? { noNotice: true, hideFooter: true } : {}), disclosure: disclosureFor(m, scene, canvas), ...(creditFor(m, scene) ? { hideFooter: true } : {}) };
 }
 /** Zones where words sit directly on the picture (opaque panels and the notice bar are not part of it). */
 function textZones(scene, canvas, opts) {
@@ -340,7 +343,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
         layers.push(l);
         if (r.disclosure) disclosureCards.push({ n: sc.n, png: r.png, mid: Math.max(start + 0.6, Math.min(sc.window.end - 0.4, start + 1.6)) < sc.window.end - 0.35 ? Math.max(start + 0.6, Math.min(sc.window.end - 0.4, start + 1.6)) : (start + sc.window.end) / 2, label: `disclosure_scene${sc.n}` });
         if (r.credit) creditCards.push({ n: sc.n, png: r.png, band: r.credit.band, lines: r.credit.lines, mid: Math.max(start + 0.6, Math.min(sc.window.end - 0.4, start + 1.6)) < sc.window.end - 0.35 ? Math.max(start + 0.6, Math.min(sc.window.end - 0.4, start + 1.6)) : (start + sc.window.end) / 2, label: `credit_scene${sc.n}` });
-        if (/^(opening|closing)_/.test(sc.composition)) noticeCards.push({ png: r.png, mid: last ? Math.max(start + 0.55, Math.min(total - 0.6, start + 1.6)) : Math.min(start + 1.6, (start + 0.5 + sc.window.end - 0.32) / 2), label: `notice_scene${sc.n}` });
+        if (/^(opening|closing)_/.test(sc.composition) && !noSourceLine(m)) noticeCards.push({ png: r.png, mid: last ? Math.max(start + 0.55, Math.min(total - 0.6, start + 1.6)) : Math.min(start + 1.6, (start + 0.5 + sc.window.end - 0.32) / 2), label: `notice_scene${sc.n}` });
       }
       for (let k = 0; k < m.captions.length; k++) {
         const c = m.captions[k];
@@ -373,7 +376,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
       const credits = [];
       for (const cc of creditCards) credits.push({ scene: cc.n, lines: cc.lines, ...(await verifyCreditInFrame(finalMp4, cc.png, cc.mid, cc.band, checkDir, cc.label)) });
       const expectedCredit = m.notice_required !== false && m.source_credit && Array.isArray(m.source_credit.scenes) ? m.scenes.filter((x) => creditFor(m, x)).map((x) => x.n) : [];
-      checks[format] = { durationSec: Math.round(dur * 100) / 100, notice: notices, noticeOk: notices.length > 0 && notices.every((n) => n.ok), disclosure: { expectedScenes: disclosureCards.map((d) => d.n), checked: disclosures, ok: disclosures.every((d) => d.ok) }, credit: { expectedScenes: expectedCredit, checked: credits, ok: credits.length === expectedCredit.length && credits.every((c) => c.ok) } };
+      checks[format] = { durationSec: Math.round(dur * 100) / 100, notice: notices, noticeOk: noSourceLine(m) ? notices.length === 0 : notices.length > 0 && notices.every((n) => n.ok), disclosure: { expectedScenes: disclosureCards.map((d) => d.n), checked: disclosures, ok: disclosures.every((d) => d.ok) }, credit: { expectedScenes: expectedCredit, checked: credits, ok: credits.length === expectedCredit.length && credits.every((c) => c.ok) } };
       if (!checks[format].disclosure.ok) throw new Error(`The AI image disclosure could not be confirmed on every applicable scene of the finished ${format} video (scenes ${disclosures.filter((d) => !d.ok).map((d) => d.scene).join(", ")})`);
       if (!checks[format].credit.ok) throw new Error(`The article source credit could not be confirmed on every credited scene of the finished ${format} video (scenes ${expectedCredit.filter((n) => !credits.some((c) => c.scene === n && c.ok)).join(", ")})`);
       if (!checks[format].noticeOk) throw new Error(`The MetroList notice could not be confirmed in the finished ${format} video`);
@@ -396,4 +399,4 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
   }
 }
 
-module.exports = { disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };
+module.exports = { noSourceLine, disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };
