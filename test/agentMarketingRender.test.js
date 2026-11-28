@@ -115,3 +115,26 @@ test("a MetroList Market Summary Reel (no date range) draws the report's printed
   assert.ok(r.checks["9x16"].noticeOk, "the drawn notice is found in the finished video");
   assert.strictEqual(r.checks["9x16"].notice.length, 2);
 });
+
+test("a series Reel (no_source_line) renders with no MetroList notice, no source bar and no footer label, and nothing is asked to be verified", async () => {
+  const a = await assets();
+  const m = manifest(["9x16"]);
+  m.notice_required = false; m.notice = {}; m.no_source_line = true;
+  m.scenes[0].data = { market: "Meet Sam", kind: "Introduction", eyebrow: "Meet Your Agent", headline: "Who You Will Be Working With" };
+  const out = path.join(dir, "out_series");
+  const steps = [];
+  const r = await R.renderAgentMarketing({ jobId: "t-series", manifest: m, outDir: out }, (s) => steps.push(s), { fetchAsset: async (k) => a[k], getMusic: async () => music });
+  assert.ok(fs.existsSync(r.outputs["9x16"].path));
+  assert.strictEqual(r.checks["9x16"].notice.length, 0, "no notice was drawn, so none is verified");
+  assert.ok(r.checks["9x16"].noticeOk, "a series Reel passes without one");
+  assert.ok(R.noSourceLine(m));
+});
+
+test("no_source_line never excuses a missing notice on a Reel that is not a series Reel", async () => {
+  const a = await assets();
+  const m = manifest(["9x16"]);
+  m.notice_required = false; m.notice = {};
+  await assert.rejects(() => R.renderAgentMarketing({ jobId: "t-ns", manifest: m, outDir: path.join(dir, "o_ns") }, () => {}, { fetchAsset: async (k) => a[k], getMusic: async () => music }), /no source line and no MetroList notice/);
+  assert.ok(!R.noSourceLine({ notice_required: true, no_source_line: true }));
+  assert.ok(!R.noSourceLine({ notice_required: false, no_source_line: true, source_line: { text: "Source: x" } }));
+});
