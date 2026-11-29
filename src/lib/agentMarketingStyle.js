@@ -79,7 +79,7 @@ async function styleFor(plateBuf, cv, zones) { return pickStyle(await lumaMap(pl
  * Ink pixels are the card's opaque pixels close to the ink colour; each is compared with the picture under it (the picture is slightly
  * blurred, because the video drifts a little).
  */
-async function checkLegibility(cardPng, plateBuf, cv, ink, region) {
+async function checkLegibility(cardPng, plateBuf, cv, ink, region, floor = 3) {
   const W = cv.w, H = cv.h;
   const card = await sharp(cardPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const plate = await sharp(plateBuf).rotate().resize(W, H, { fit: "cover", position: "centre" }).blur(6).removeAlpha().raw().toBuffer();
@@ -99,10 +99,33 @@ async function checkLegibility(cardPng, plateBuf, cv, ink, region) {
       let r = plate[j], g = plate[j + 1], b = plate[j + 2];
       if (k >= 0) { const a = card.data[k + 3] / 255; r = r * (1 - a) + card.data[k] * a; g = g * (1 - a) + card.data[k + 1] * a; b = b * (1 - a) + card.data[k + 2] * a; }
       total++;
-      if (ratio(inkL, relLum(r, g, b)) < 3) bad++;
+      if (ratio(inkL, relLum(r, g, b)) < floor) bad++;
     }
   }
   return { samples: total, underFloor: bad, ratioOfInkPixels: total ? Math.round((bad / total) * 1000) / 1000 : 0 };
 }
 
-module.exports = { DARK, WHITE, GOLD, FLOOR, lumaMap, pickStyle, styleFor, checkLegibility, accentFor, relLum, hexLum };
+
+/**
+ * checkLockup(cardPng, barePng, plateBuf, cv, region, floor) → { samples, underFloor, ratioOfInkPixels }
+ * The white agent lockup measured exactly: barePng is the same card drawn without the lockup's words, so it holds precisely what lies behind them (fades and plate).
+ */
+async function checkLockup(cardPng, barePng, plateBuf, cv, region, floor = 4.5) {
+  const W = cv.w, H = cv.h;
+  const card = await sharp(cardPng).ensureAlpha().raw().toBuffer();
+  const bare = await sharp(barePng).ensureAlpha().raw().toBuffer();
+  const plate = await sharp(plateBuf).rotate().resize(W, H, { fit: "cover", position: "centre" }).blur(6).removeAlpha().raw().toBuffer();
+  const white = relLum(255, 255, 255);
+  let total = 0, bad = 0;
+  for (let y = region.y; y < Math.min(H, region.y + region.h); y += 2) for (let x = region.x; x < Math.min(W, region.x + region.w); x += 2) {
+    const i = (y * W + x) * 4;
+    if (card[i + 3] < 235 || card[i] + card[i + 1] + card[i + 2] < 690 || bare[i + 3] >= 235 && bare[i] + bare[i + 1] + bare[i + 2] >= 690) continue;   // only the lockup's own white words
+    const j = (y * W + x) * 3, a = bare[i + 3] / 255;
+    const r = plate[j] * (1 - a) + bare[i] * a, g = plate[j + 1] * (1 - a) + bare[i + 1] * a, b = plate[j + 2] * (1 - a) + bare[i + 2] * a;
+    total++;
+    if (ratio(white, relLum(r, g, b)) < floor) bad++;
+  }
+  return { samples: total, underFloor: bad, ratioOfInkPixels: total ? Math.round((bad / total) * 1000) / 1000 : 0 };
+}
+
+module.exports = { checkLockup, DARK, WHITE, GOLD, FLOOR, lumaMap, pickStyle, styleFor, checkLegibility, accentFor, relLum, hexLum };

@@ -141,19 +141,25 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
   const lay = layout === "headline_focus" ? {} : { layout };
   const fn = { opening: cards.renderOpeningCard, closing: cards.renderClosingCard, stat: cards.renderStatCard, compare: cards.renderCompareCard, expert: cards.renderExpertCard }[kind];
   const tz = textZones(scene, canvas, zopts);
-  let style = null, legibility = null;
+  let style = null, legibility = null, lockScrim = 0;
+  const lockRegion = (kind === "opening" || kind === "closing") && cv.hs ? { x: cv.marginX - 30, y: Math.round(cv.lockupCy - cv.hs / 2 - 14), w: cv.maxW, h: cv.hs + 28 } : null;
   if (imageMode(m) && plateBuf) style = await styleMod.styleFor(plateBuf, cv, tz);
   // A headline that still runs past its zone at the smallest size must not fail the Reel: the opening and closing cards give up their
   // secondary lines first (closing: tagline, then support; opening: eyebrow), and only a headline that cannot fit alone is an error.
   const droppable = { closing: ["tagline", "support"], opening: ["eyebrow"] }[kind] || [];
   const dropped = [];
+  const paramsNow = async () => {
+    const params = { ...cardParams(m, scene, headshotBuf, style, canvas), ...lay, ...(scene.layout_options || {}) };
+    if (opts.bigHeadshot) params.bigHeadshot = true;
+    if (lockScrim) params.lockScrim = lockScrim;
+    if (scene.data && scene.data.approvedText && (kind === "expert" || kind === "closing")) params.noShrink = true;
+    dropped.forEach((k) => { params[k] = ""; });
+    return params;
+  };
   const draw = async () => {
     for (;;) {
-      const params = { ...cardParams(m, scene, headshotBuf, style, canvas), ...lay, ...(scene.layout_options || {}) };
-      if (opts.bigHeadshot) params.bigHeadshot = true;
-      // Words the subscriber approved at their size (a review's overlays) are never shrunk to fit: a headline or closing card either fits as approved or the render stops.
-      if (scene.data && scene.data.approvedText && (kind === "expert" || kind === "closing")) params.noShrink = true;
-      dropped.forEach((k) => { params[k] = ""; });
+      // (words a subscriber approved at their size, a review's overlays, are never shrunk or dropped: see paramsNow)
+      const params = await paramsNow();
       const out = await fn(params, outPng, canvas);
       // A card whose text was approved at its size is never shrunk or trimmed: it fits as approved or the render stops (the text is never dropped silently).
       const next = out.fits || params.noShrink ? null : droppable.find((k) => !dropped.includes(k));
@@ -168,8 +174,21 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
     if (!style) break;
     // Measure what was actually drawn against the picture; if too much of the ink is under the floor, add scrim and draw again.
     legibility = { share: 0, ...(await styleMod.checkLegibility(outPng, plateBuf, cv, style.ink, tz[0])) };
-    if (legibility.ratioOfInkPixels <= 0.04 || attempt >= 2 || style.scrim >= 1.6) break;
-    style = { ...style, scrim: Math.min(1.6, (style.scrim || 0) + 0.5) };
+    // The agent lockup is white small text (the brokerage line is 20-24px): it is measured on its own against the picture, to the stricter small-text floor, and gets a dark plate when it falls short.
+    let lockBad = false;
+    if (lockRegion && (scene.composition === "opening_headline_focus" || scene.composition === "closing_headline_focus")) {
+      const barePng = outPng + ".bare.png";
+      await fn({ ...(await paramsNow()), bareLockup: true }, barePng, canvas);
+      const lg = await styleMod.checkLockup(outPng, barePng, plateBuf, cv, lockRegion, 4.5);
+      try { fs.unlinkSync(barePng); } catch (e) { /* temp file */ }
+      legibility.lockup = lg.ratioOfInkPixels; lockBad = lg.samples > 0 && lg.ratioOfInkPixels > 0.08;
+    }
+    const headBad = legibility.ratioOfInkPixels > 0.04;
+    if ((!headBad && !lockBad) || attempt >= 5) break;
+    let changed = false;
+    if (lockBad && lockScrim < 0.7) { lockScrim = Math.min(0.7, lockScrim + 0.2); changed = true; }
+    if (headBad && style.scrim < 1.6) { style = { ...style, scrim: Math.min(1.6, (style.scrim || 0) + 0.5) }; changed = true; }
+    if (!changed) break;
   }
   const verdict = await zones.checkCard(scene.composition, canvas, outPng, zopts);
   if (!verdict.ok) throw new Error(`Scene ${scene.n} (${scene.composition}) layout problem on ${canvas}: ${verdict.problems.join("; ")}`);

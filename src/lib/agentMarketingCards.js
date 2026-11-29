@@ -284,7 +284,7 @@ async function applySourceCredit(pngPath, canvas, text, params, { withFade = tru
   });
 }
 
-async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true }) {
+async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true, bare = false }) {
   const name = agent.name || "";
   const brokerage = String(agent.brokerage || "").toUpperCase();
   const r = cv.hs / 2;
@@ -308,10 +308,22 @@ async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = 
   const brkLH = brkSize + 14;
   const barH = nameSize + (brkLines.length ? 22 + brkLines.length * brkLH : 0) + 8, barTop = cy - barH / 2;
   out += `<rect x="${x - 26}" y="${Math.round(barTop)}" width="4" height="${Math.round(barH)}" fill="${pal.gold}"/>`;
+  if (bare) return out;   // the same card without the lockup's words, drawn only to measure what is behind them
   out += T(x, barTop + nameSize * 0.86, name, { size: nameSize, weight: 600, fill: "#FFFFFF" });
   brkLines.forEach((l, i) => { out += T(x, barTop + nameSize + brkSize + 22 + i * brkLH, l, { size: brkSize, weight: 500, family: B(), fill: "#FFFFFF", spacing: brkSpacing, opacity: 0.95 }); });
   return out;
 }
+
+
+// A soft dark plate behind the agent lockup (Nov 28, 2026). The lockup is white; on a mid-tone picture the light fade the card lays behind its dark words also washes out the
+// lockup, so the render adds this plate when it measures the lockup under 4.5:1 against the picture. No hard edges: it is an ellipse that fades to nothing.
+const lockPlate = (cv, pal, p, cy, cx) => {
+  const a = pal.image && Number(p.lockScrim) > 0 ? Math.min(0.8, Number(p.lockScrim)) : 0;
+  if (!a) return "";
+  const rx = Math.round(cv.maxW * 0.62), ry = Math.round(cv.hs * 1.25), ex = Math.round(cx + rx * 0.5);
+  return `<defs><radialGradient id="lkp" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#000" stop-opacity="${a.toFixed(3)}"/><stop offset="0.45" stop-color="#000" stop-opacity="${(a * 0.8).toFixed(3)}"/><stop offset="0.75" stop-color="#000" stop-opacity="${(a * 0.3).toFixed(3)}"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>
+  <ellipse cx="${ex}" cy="${Math.round(cy)}" rx="${rx}" ry="${ry}" fill="url(#lkp)"/>`;
+};
 
 const scrims = (cv, lockTop, which, pal) => `<defs>
     <linearGradient id="lt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pal.scrimC}" stop-opacity="${pal.so(0.5)}"/><stop offset="1" stop-color="${pal.scrimC}" stop-opacity="0"/></linearGradient>
@@ -374,7 +386,8 @@ async function openingSvg(p, cv) {
   ${L.subLines.map((l, i) => T(X, L.subBase + i * L.ss * 1.14, l, { size: L.ss, weight: 500, fill: pal.ink })).join("\n  ")}
   ${L.eyeLines.map((l, i) => T(X, L.eyeBase + i * L.es * 1.5, l, { size: L.es, weight: 500, family: B(), fill: pal.ink, spacing: 5 })).join("\n  ")}
   <rect x="${X}" y="${L.rule3}" width="90" height="3" fill="${pal.gold}"/>
-  ${agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true }) : ""}
+  ${agent.name ? lockPlate(cv, pal, p, lockCy, X) : ""}
+  ${agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true, bare: !!p.bareLockup }) : ""}
   ${nb.svg}
 </svg>`;
   return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
@@ -420,12 +433,13 @@ async function closingSvg(p, cv) {
   if (agent.name) {
     // 9:16: portrait zone is bottom-left, so the name block goes bottom-right. 16:9: portrait zone is the
     // right half, so the name block stays bottom-left (no circle).
-    if (variant !== "portrait") lock = await lockup(cv, pal, agent, hs, { cx: X, cy: cv.lockupCy, circle: true });
+    if (variant !== "portrait") lock = await lockup(cv, pal, agent, hs, { cx: X, cy: cv.lockupCy, circle: true, bare: !!p.bareLockup });
     else if (isPortrait(cv)) lock = await lockup(cv, pal, agent, null, { cx: cv.w - cv.marginX, cy: 1480, align: "right", circle: false });
     else lock = await lockup(cv, pal, agent, null, { cx: X + 26, cy: cv.lockupCy, circle: false });
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cv.w}" height="${cv.h}">
   ${scrims(cv, cv.lockupCy - cv.hs / 2 - 20, "both", pal)}
+  ${agent.name && variant !== "portrait" ? lockPlate(cv, pal, p, cv.lockupCy, X) : ""}
   <rect x="${X}" y="${L.rule1}" width="145" height="4" fill="${pal.gold}"/>
   ${headSvg}
   <rect x="${X}" y="${L.rule2}" width="110" height="3" fill="${pal.gold}"/>

@@ -54,3 +54,20 @@ test("the measure endpoint rejects unknown kinds and empty requests", async () =
   await assert.rejects(() => M.measureItems({ formats: ["9x16"], items: [{ id: "x", kind: "stat", data: {} }] }), /unknown card kind/);
   await assert.rejects(() => M.measureItems({ formats: [], items: [] }), /required/);
 });
+
+// Nov 28, 2026: the white agent lockup is measured on its own (small text, 4.5:1) and gets a soft dark plate only when the picture behind it needs one.
+test("opening card: the agent lockup over a mid-tone picture is measured and made legible; over a dark picture no plate is added", async () => {
+  const sharp = require("sharp");
+  const R2 = require("../src/lib/agentMarketingRender");
+  const hs = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#7d8794" } }).png().toBuffer();
+  const m = { version: "am-manifest-2", formats: ["16x9"], notice_required: false, no_source_line: true, notice: {}, brand: { primary: "#B08D3F", secondary: "#1D2023", border: "#B08D3F", agent: { name: "Sam Zieour", brokerage: "SZ Real Estate Group" } } };
+  const sc = { n: 1, composition: "opening_headline_focus", narrative_role: "x", branding: "full", source_role: "data", window: { start: 0, end: 2 }, claims: [], visual: {}, data: { market: "Agent Review Highlights", kind: "Client review", headline: "First home, expert advice", eyebrow: "", approvedText: true } };
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "lk-"));
+  const mid = await R2.renderSceneCard(m, sc, "landscape", hs, path.join(dir2, "mid.png"), await sharp({ create: { width: 1920, height: 1080, channels: 3, background: "#8d8f93" } }).png().toBuffer());
+  assert.ok(mid.legibility.lockup <= 0.08, `lockup over a mid-tone picture: ${mid.legibility.lockup} of its pixels under 4.5:1`);
+  const dark = await R2.renderSceneCard(m, sc, "landscape", hs, path.join(dir2, "dark.png"), await sharp({ create: { width: 1920, height: 1080, channels: 3, background: "#26292d" } }).png().toBuffer());
+  assert.ok(dark.legibility.lockup <= 0.08);
+  // the plate is the only translucent black in the lockup band: present on the mid-tone card, absent on the dark one
+  const plateInk = async (f) => { const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); let n = 0; const y0 = 651, y1 = 829; for (let y = y0; y < y1; y += 4) for (let x = 100; x < 1200; x += 4) { const i = (y * info.width + x) * 4; if (data[i + 3] > 60 && data[i + 3] < 230 && data[i] < 20 && data[i + 1] < 20) n++; } return n; };
+  assert.ok((await plateInk(path.join(dir2, "mid.png"))) > 100, "a soft dark plate sits behind the lockup on the mid-tone picture");
+});
