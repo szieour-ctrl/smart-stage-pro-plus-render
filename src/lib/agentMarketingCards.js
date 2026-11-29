@@ -696,6 +696,12 @@ function pointIcon(kind, cx, cy, r, pal) {
   return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F0E9D8"/>${glyph}`;
 }
 
+/** A five-point star as an SVG polygon (outer radius r). */
+function starPolygon(cx, cy, r, fill) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; pts.push(`${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`); }
+  return `<polygon points="${pts.join(" ")}" fill="${fill}"/>`;
+}
 async function expertSvg(p, cv) {
   const pal = palette(p.brand, p.style);
   const portrait = isPortrait(cv);
@@ -718,6 +724,10 @@ async function expertSvg(p, cv) {
     const hBase = y + hs * 0.82; y = hBase + (dl.length + al.length - 1) * hs * 1.14 + 28;
     const rule2 = y; y += 44;
     const stBase = y + ss * 0.8; y += stl.length * ss * 1.14 + 16;
+    // A published review's rating (Nov 28, 2026): the stars are drawn as shapes, never as a font glyph (the render image has no font with one). 1 to 5 only.
+    const nStars = Math.max(0, Math.min(5, Math.round(Number(p.stars) || 0)));
+    const starR = Math.round(us * 0.95), starTop = y;
+    if (nStars) y += starR * 2 + 18;
     const suBase = y + us * 0.85; y += sul.length * us * 1.45 + (sul.length ? 20 : 0);
     // points: stacked rows (9:16) or side-by-side columns (16:9)
     const ir = portrait ? 56 : 46, rowH = portrait ? 150 : 0;
@@ -734,7 +744,7 @@ async function expertSvg(p, cv) {
     const ptsTop = y;
     const ptsH = !pts.length ? 0 : portrait ? pts.length * rowH : ir * 2 + 10;
     y += ptsH;
-    L = { hs, dl, al, stl, ss, sul, us, rule1, hBase, rule2, stBase, suBase, ir, rowH, capS, ttS, items, ptsTop, colWp, bottom: y };
+    L = { nStars, starR, starTop, hs, dl, al, stl, ss, sul, us, rule1, hBase, rule2, stBase, suBase, ir, rowH, capS, ttS, items, ptsTop, colWp, bottom: y };
     if (y <= limit) break;
   }
   let svg = "";
@@ -764,6 +774,7 @@ async function expertSvg(p, cv) {
   ${[...L.dl.map((l) => ({ l, c: pal.ink })), ...L.al.map((l) => ({ l, c: pal.gold }))].map((r, i) => T(X - 4, L.hBase + i * L.hs * 1.14, r.l, { size: L.hs, weight: 800, fill: r.c })).join("\n  ")}
   <rect x="${X}" y="${L.rule2}" width="110" height="3" fill="${pal.ink}"/>
   ${L.stl.map((l, i) => T(X, L.stBase + i * L.ss * 1.14, l, { size: L.ss, weight: 500, fill: pal.ink })).join("\n  ")}
+  ${Array.from({ length: L.nStars }, (_, i) => starPolygon(X + L.starR + i * (L.starR * 2 + 10), L.starTop + L.starR, L.starR, pal.gold)).join("\n  ")}
   ${L.sul.map((l, i) => T(X, L.suBase + i * L.us * 1.45, l, { size: L.us, weight: 500, family: B(), fill: pal.ink, opacity: 0.9 })).join("\n  ")}
   ${svg}
   ${p.hideFooter ? "" : T(X, footY, label.toUpperCase(), { size: portrait ? 24 : 20, weight: 500, family: B(), fill: "#FFFFFF", spacing: 5, opacity: 0.95 })}
