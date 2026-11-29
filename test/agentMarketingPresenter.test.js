@@ -76,3 +76,13 @@ test("circle headshot: a flat border on the photo does not show as lines inside 
   assert.strictEqual(bright, 0, "no light border band inside the circle");
   assert.ok(hs.width === 500);
 });
+
+test("the seated frame is drawn only on the cards the subscriber chose it for", () => {
+  const { presenterFor } = require("../src/lib/agentMarketingRender");
+  const buf = Buffer.from("pose");
+  assert.strictEqual(presenterFor(buf, ["closing"], 0, false), null, "opening keeps the headshot circle");
+  assert.strictEqual(presenterFor(buf, ["closing"], 4, true), buf);
+  assert.strictEqual(presenterFor(buf, ["opening", "closing"], 2, false), null, "a middle scene never gets the frame");
+  assert.strictEqual(presenterFor(buf, [], 0, false), null);
+  assert.strictEqual(presenterFor(null, ["opening"], 0, false), null, "no readable pose: the circle");
+});

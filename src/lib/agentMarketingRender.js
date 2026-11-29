@@ -311,6 +311,8 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
     // cannot be read, the cards keep the circular headshot exactly as before.
     let presenterBuf = null;
     if (m.brand && m.brand.presenter_key) { try { presenterBuf = await fetchAsset(m.brand.presenter_key); await sharp(presenterBuf).metadata(); } catch (e) { presenterBuf = null; warnings.push("the approved pose could not be read; the headshot circle is shown"); } }
+    // Nov 29, 2026 (Sam): the subscriber chooses per card. brand.presenter_roles lists the cards that show the seated frame ("opening", "closing"); the other keeps the headshot circle.
+    const presenterRoles = Array.isArray(m.brand && m.brand.presenter_roles) ? m.brand.presenter_roles : ["opening", "closing"];
     const narrationPath = path.join(workDir, "narration.mp3");
     fs.writeFileSync(narrationPath, await fetchAsset(m.audio.narration_key));
     const total = m.scenes[m.scenes.length - 1].window.end;
@@ -358,7 +360,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
             if (!(clipDur > 0.5)) throw new Error("the clip has no usable video");
           } catch (e) { clipFail = String(e.message).slice(0, 120); clipPath = null; }
         }
-        const r = await renderSceneCard(m, sc, canvas, headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf });
+        const r = await renderSceneCard(m, sc, canvas, headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: presenterFor(presenterBuf, presenterRoles, i, last) });
         (checks.style = checks.style || {})[`${format}_${sc.n}`] = { style: r.style, legibility: r.legibility && r.legibility.ratioOfInkPixels };
         r.warnings.forEach((w) => warnings.push(`${format} scene ${sc.n}: ${w}`));
         // Anything that stops the clip from being used leaves the still headshot and is reported.
@@ -440,4 +442,10 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
   }
 }
 
-module.exports = { noSourceLine, disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };
+// The seated frame is drawn only on the cards the subscriber chose it for (the first scene is the opening, the last is the closing).
+function presenterFor(buf, roles, i, last) {
+  const role = i === 0 ? "opening" : last ? "closing" : "";
+  return buf && role && Array.isArray(roles) && roles.includes(role) ? buf : null;
+}
+
+module.exports = { presenterFor, noSourceLine, disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };
