@@ -198,8 +198,28 @@ async function usableImage(buf) {
   if (!buf) return null;
   try { await sharp(buf).metadata(); return buf; } catch { return null; }
 }
+// A studio headshot often carries its own flat border (a white or grey band along an edge). Cropped to a circle that border shows as straight lines and corners
+// inside the badge (Nov 29, 2026), so each edge band is trimmed first, from the top-left and again from the bottom-right. A trim that would remove more than a
+// third of either side is not a border, so the picture is left whole.
+async function trimBorders(buf) {
+  const keep = async (b) => {
+    const m0 = await sharp(b).metadata();
+    try {
+      const out = await sharp(b).trim({ threshold: 22 }).toBuffer();
+      const m1 = await sharp(out).metadata();
+      return m1.width >= m0.width * 0.67 && m1.height >= m0.height * 0.67 ? out : b;
+    } catch (e) { return b; }
+  };
+  let b = await sharp(buf).rotate().toBuffer();
+  b = await keep(b);
+  b = await sharp(b).rotate(180).toBuffer();
+  b = await keep(b);
+  return sharp(b).rotate(180).toBuffer();
+}
 async function circleHeadshot(buf, d) {
-  return sharp(buf).rotate().resize(d, d, { fit: "cover", position: "attention" }).png().toBuffer();
+  let src = buf;
+  try { src = await trimBorders(buf); } catch (e) { src = buf; }
+  return sharp(src).resize(d, d, { fit: "cover", position: "attention" }).png().toBuffer();
 }
 
 // palette(brand, style)

@@ -57,3 +57,22 @@ test("measuring with presenter:true uses the presenter geometry; without it noth
   assert.strictEqual(p.limit, 700);
   assert.ok(c.ok && p.ok);
 });
+
+test("circle headshot: a flat border on the photo does not show as lines inside the badge", async () => {
+  // a grey studio picture with a 60 px white band on top and a 50 px light-grey band at the bottom
+  const inner = await sharp({ create: { width: 500, height: 390, channels: 3, background: "#8a8f98" } }).png().toBuffer();
+  const photo = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#ffffff" } })
+    .composite([{ input: inner, top: 60, left: 0 }, { input: await sharp({ create: { width: 500, height: 50, channels: 3, background: "#d9d9d9" } }).png().toBuffer(), top: 450, left: 0 }]).png().toBuffer();
+  const hs = await sharp(photo).metadata();
+  const m2 = { ...m, brand: { ...m.brand } };
+  const plate = await solid(1080, 1920, "#cfd8e3");
+  const out = path.join(dir, "border.png");
+  await R.renderSceneCard(m2, opening, "portrait", photo, out, plate, { bigHeadshot: true });
+  const { data, info } = await sharp(out).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  // sample a column through the circle: no white or light-grey band pixels inside it
+  const cx = 105 + 168, top = 1395 - 168 + 12;
+  let bright = 0;
+  for (let y = top; y < top + 312; y += 2) { const i = (y * info.width + cx) * 4; if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200 && data[i + 3] > 200) bright++; }
+  assert.strictEqual(bright, 0, "no light border band inside the circle");
+  assert.ok(hs.width === 500);
+});
