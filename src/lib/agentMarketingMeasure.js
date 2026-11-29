@@ -15,7 +15,7 @@ async function measureItems(body) {
     const d = it.data || {};
     const data = {
       market: clip(d.market, 80), kind: clip(d.kind, 60), eyebrow: clip(d.eyebrow, 80), headline: Array.isArray(d.headline) ? d.headline.map((x) => clip(x, 120)) : clip(d.headline, 160),
-      statement: clip(d.statement, 160), support: clip(d.support, 160), tagline: clip(d.tagline, 80), stars: Number(d.stars) || 0, agent: { name: clip(d.agentName || "Agent", 60) },
+      statement: clip(d.statement, 160), support: clip(d.support, 160), tagline: clip(d.tagline, 80), stars: Number(d.stars) || 0, agent: { name: clip(d.agentName || "Agent", 60) }, ...(it.presenter === true ? { presenter: true } : {}),
     };
     for (const f of formats) {
       const r = await cards.measureCard(it.kind, data, FORMAT_CANVAS[f]);

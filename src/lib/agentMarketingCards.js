@@ -50,6 +50,40 @@ function withBigHeadshot(cv) {
   const hs = Math.round(cv.hs * HEADSHOT_GROWTH);
   return { ...cv, hs, bottomLimit: cv.bottomLimit - Math.round((hs - cv.hs) / 2) };
 }
+// Presenter frame (Nov 29, 2026, Sam): the opening and closing cards of a Reel whose subscriber has an approved seated-at-desk pose show that pose in a larger
+// rounded frame instead of the small circular badge. 9:16: the frame sits where the big circle sat (same height, so the text above keeps exactly its old limit) with
+// the name beside it. 16:9: the frame sits in the right column and the name under it; the text keeps the left column (narrower, taller). The lip-sync clip is
+// placed over this same frame (shape "rect"), so the still and the clip are the same picture.
+function withPresenter(cv) {
+  if (isPortrait(cv)) {
+    const big = withBigHeadshot(cv), h = big.hs, w = Math.round(h * 1.5);
+    return { ...big, presenter: { x: cv.marginX, y: Math.round(cv.lockupCy - h / 2), w, h, rx: 30, nameX: cv.marginX + w + 40 + 26, nameCy: cv.lockupCy, nameMaxW: cv.maxW - w - 40 - 26 } };
+  }
+  const w = 720, h = 480, x = 1060, y = 150;
+  return { ...cv, maxW: 880, subMaxW: 780, bottomLimit: 700, hs: h, lockupCy: y + h + 92, presenter: { x, y, w, h, rx: 30, nameX: x + 26, nameCy: y + h + 70, nameMaxW: w - 40 } };
+}
+/** The frame, the picture in it, and the name block beside or under it. Returns { svg, headshot, lockRegion }. */
+async function presenterParts(cv, pal, buf, agent, bare) {
+  const g = cv.presenter;
+  // The picture is cropped exactly as the lip-sync overlay crops its clip (fill the frame, centred sideways, 15% down from the top), so the still and the talking
+  // clip show the same part of the pose and nothing jumps when the clip starts.
+  const rot = await sharp(buf).rotate().toBuffer(), meta = await sharp(rot).metadata();
+  const k = Math.max(g.w / meta.width, g.h / meta.height), sw = Math.max(g.w, Math.round(meta.width * k)), sh = Math.max(g.h, Math.round(meta.height * k));
+  const img = await sharp(rot).resize(sw, sh).extract({ left: Math.round((sw - g.w) / 2), top: Math.round((sh - g.h) * 0.15), width: g.w, height: g.h }).png().toBuffer();
+  const svg = `<clipPath id="pres"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="${g.rx}"/></clipPath>
+  <image href="${dataUri(img)}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" clip-path="url(#pres)" preserveAspectRatio="xMidYMid slice"/>
+  <rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="${g.rx}" fill="none" stroke="${pal.gold}" stroke-width="5"/>`;
+  const name = agent && agent.name ? await lockup(cv, pal, agent, null, { cx: g.nameX, cy: g.nameCy, circle: false, bare, maxW: g.nameMaxW }) : "";
+  const lockRegion = { x: g.nameX - 56, y: Math.round(g.nameCy - 80), w: g.nameMaxW + 80, h: 160 };
+  return { svg: svg + "\n  " + name, headshot: { x: g.x, y: g.y, w: g.w, h: g.h, shape: "rect", rx: g.rx }, lockRegion };
+}
+/** A soft light (or dark) plate behind the text stack; the render turns it on only when the picture still leaves the words hard to read after the fades. */
+const textPlate = (cv, pal, p, X, top, bottom) => {
+  const a = pal.image && Number(p.textPlate) > 0 ? Math.min(0.9, Number(p.textPlate)) : 0;
+  if (!a) return "";
+  const w = Math.min(cv.w - 2 * 30, cv.maxW + 88);
+  return `<rect x="${Math.max(30, X - 44)}" y="${Math.round(top - 36)}" width="${w}" height="${Math.round(bottom - top + 66)}" rx="32" fill="${pal.scrimC}" fill-opacity="${a.toFixed(3)}"/>`;
+};
 const CAPTION_BAND = { portrait: CANVAS.portrait.captionBand, landscape: CANVAS.landscape.captionBand };
 const PORTRAIT_ZONE = { portrait: CANVAS.portrait.portraitZone, landscape: CANVAS.landscape.portraitZone };
 
@@ -284,11 +318,11 @@ async function applySourceCredit(pngPath, canvas, text, params, { withFade = tru
   });
 }
 
-async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true, bare = false }) {
+async function lockup(cv, pal, agent, hsBuf, { cx, cy, align = "left", circle = true, bare = false, maxW }) {
   const name = agent.name || "";
   const brokerage = String(agent.brokerage || "").toUpperCase();
   const r = cv.hs / 2;
-  const textMaxW = align === "right" ? 560 : cv.maxW - (circle ? cv.hs + 40 : 0);
+  const textMaxW = maxW || (align === "right" ? 560 : cv.maxW - (circle ? cv.hs + 40 : 0));
   const nameSize = await fitSize(name, textMaxW, isPortrait(cv) ? 64 : 52, 34, { family: D(), weight: 600 });
   const brkSize = isPortrait(cv) ? 24 : 20, brkSpacing = 5;
   const brkFont = { family: B(), weight: 500, size: brkSize, spacing: brkSpacing };
@@ -335,15 +369,18 @@ const scrims = (cv, lockTop, which, pal) => `<defs>
 
 // Opening ---------------------------------------------------------------------
 async function openingSvg(p, cv) {
-  if (p.bigHeadshot) cv = withBigHeadshot(cv);
+  const presBuf = p.presenter && (await usableImage(p.presenterBuf));
+  if (presBuf) cv = withPresenter(cv); else if (p.bigHeadshot) cv = withBigHeadshot(cv);
   const pal = palette(p.brand, p.style);
   const agent = p.agent || {};
-  const hs = (await usableImage(p.headshotBuf)) ? await circleHeadshot(p.headshotBuf, cv.hs) : null;
+  const hs = !presBuf && (await usableImage(p.headshotBuf)) ? await circleHeadshot(p.headshotBuf, cv.hs) : null;
   const notice = needNotice(p);
   const nb = await noticeBar(cv, pal, notice);
   const X = cv.marginX;
   const market = p.market || "", kind = p.kind || "Market Update", sub = p.headline || "";
-  const eyebrow = [p.eyebrow, periodLabel(p.period)].filter(Boolean).join("  ·  ").toUpperCase();
+  // A label that only repeats the title ("MY PROVEN PROCESS" under "My Proven Process") adds nothing and costs a line.
+  const sameAsTitle = p.eyebrow && String(p.eyebrow).trim().toLowerCase() === String(market).trim().toLowerCase();
+  const eyebrow = [sameAsTitle ? "" : p.eyebrow, periodLabel(p.period)].filter(Boolean).join("  ·  ").toUpperCase();
 
   // Fit the whole text stack above cv.bottomLimit by shrinking a scale factor.
   let scale = 1, layout;
@@ -377,8 +414,10 @@ async function openingSvg(p, cv) {
   const L = layout;
   const lockTop = nb.top - (isPortrait(cv) ? 0 : 0);
   const lockCy = cv.lockupCy;
+  const pres = presBuf ? await presenterParts(cv, pal, presBuf, agent, !!p.bareLockup) : null;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cv.w}" height="${cv.h}">
   ${scrims(cv, lockCy - cv.hs / 2 - 20, "both", pal)}
+  ${textPlate(cv, pal, p, X, L.rule1, L.bottom)}
   <rect x="${X}" y="${L.rule1}" width="145" height="4" fill="${pal.gold}"/>
   ${L.marketLines.map((l, i) => T(X - 4, L.titleBase + i * L.ts * 1.04, l, { size: L.ts, weight: 800, fill: pal.ink })).join("\n  ")}
   ${T(X - 2, L.kindBase, kind, { size: L.ks, weight: 600, fill: pal.gold })}
@@ -386,20 +425,22 @@ async function openingSvg(p, cv) {
   ${L.subLines.map((l, i) => T(X, L.subBase + i * L.ss * 1.14, l, { size: L.ss, weight: 500, fill: pal.ink })).join("\n  ")}
   ${L.eyeLines.map((l, i) => T(X, L.eyeBase + i * L.es * 1.5, l, { size: L.es, weight: 500, family: B(), fill: pal.ink, spacing: 5 })).join("\n  ")}
   <rect x="${X}" y="${L.rule3}" width="90" height="3" fill="${pal.gold}"/>
-  ${agent.name ? lockPlate(cv, pal, p, lockCy, X) : ""}
-  ${agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true, bare: !!p.bareLockup }) : ""}
+  ${pres ? pres.svg : agent.name ? lockPlate(cv, pal, p, lockCy, X) : ""}
+  ${pres ? "" : agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true, bare: !!p.bareLockup }) : ""}
   ${nb.svg}
 </svg>`;
+  if (pres) return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: pres.headshot, lockRegion: pres.lockRegion, stackRight: X + cv.maxW + 44 };
   return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Closing ---------------------------------------------------------------------
 async function closingSvg(p, cv) {
-  if (p.bigHeadshot) cv = withBigHeadshot(cv);
+  const variant = p.variant === "portrait" ? "portrait" : "headshot";
+  const presBuf = variant === "headshot" && p.presenter && (await usableImage(p.presenterBuf));
+  if (presBuf) cv = withPresenter(cv); else if (p.bigHeadshot) cv = withBigHeadshot(cv);
   const pal = palette(p.brand, p.style);
   const agent = p.agent || {};
-  const variant = p.variant === "portrait" ? "portrait" : "headshot";
-  const hs = variant === "headshot" && (await usableImage(p.headshotBuf)) ? await circleHeadshot(p.headshotBuf, cv.hs) : null;
+  const hs = !presBuf && variant === "headshot" && (await usableImage(p.headshotBuf)) ? await circleHeadshot(p.headshotBuf, cv.hs) : null;
   const notice = needNotice(p);
   const nb = await noticeBar(cv, pal, notice);
   const X = cv.marginX;
@@ -430,7 +471,9 @@ async function closingSvg(p, cv) {
   // Lockup: headshot variant sits bottom-left like the opening; portrait variant leaves the portrait zone clear
   // and puts the name block bottom-right.
   let lock = "";
-  if (agent.name) {
+  const pres = presBuf ? await presenterParts(cv, pal, presBuf, agent, !!p.bareLockup) : null;
+  if (pres) lock = pres.svg;
+  else if (agent.name) {
     // 9:16: portrait zone is bottom-left, so the name block goes bottom-right. 16:9: portrait zone is the
     // right half, so the name block stays bottom-left (no circle).
     if (variant !== "portrait") lock = await lockup(cv, pal, agent, hs, { cx: X, cy: cv.lockupCy, circle: true, bare: !!p.bareLockup });
@@ -439,7 +482,8 @@ async function closingSvg(p, cv) {
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cv.w}" height="${cv.h}">
   ${scrims(cv, cv.lockupCy - cv.hs / 2 - 20, "both", pal)}
-  ${agent.name && variant !== "portrait" ? lockPlate(cv, pal, p, cv.lockupCy, X) : ""}
+  ${agent.name && variant !== "portrait" && !pres ? lockPlate(cv, pal, p, cv.lockupCy, X) : ""}
+  ${textPlate(cv, pal, p, X, L.rule1, L.bottom)}
   <rect x="${X}" y="${L.rule1}" width="145" height="4" fill="${pal.gold}"/>
   ${headSvg}
   <rect x="${X}" y="${L.rule2}" width="110" height="3" fill="${pal.gold}"/>
@@ -449,7 +493,7 @@ async function closingSvg(p, cv) {
   ${lock}
   ${nb.svg}
 </svg>`;
-  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, headshot: hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
+  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, lockRegion: pres ? pres.lockRegion : undefined, headshot: pres ? pres.headshot : hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Playfair's default figures are old-style (a "4" drops below the line). librsvg can't switch the font
@@ -809,11 +853,13 @@ async function renderExpertCard(params, outPng, canvas = "portrait") {
  * for opening and closing (the stricter limit), so a card that fits here fits with or without a talking clip.
  */
 const MAX_HEAD_LINES = 4;
+// The measurement needs only the frame's size, never its picture: a 1-pixel image stands in for the pose.
+const PLACEHOLDER_PRESENTER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 async function measureCore(kind, params, canvas) {
   const cv = CANVAS[canvas];
   if (!cv) throw new Error(`Unknown canvas "${canvas}"`);
   const p = { ...params, noShrink: true, noNotice: true, hideFooter: true, agent: params.agent || { name: "Agent" } };
-  if (kind !== "expert") p.bigHeadshot = true;
+  if (kind !== "expert") { p.bigHeadshot = true; if (params.presenter) p.presenterBuf = PLACEHOLDER_PRESENTER; }
   // The opening card sizes its whole stack to fit. Its words are approved at the size the card has with an ordinary one-line hook: a hook that would make the
   // card shrink below that size does not fit.
   let base = null;
@@ -850,13 +896,13 @@ async function renderOpeningCard(params, outPng, canvas = "portrait") {
   const cv = CANVAS[canvas] || CANVAS.portrait;
   const r = await pickLayout("opening", params, cv, openingSvg);
   await sharp(Buffer.from(r.svg)).png().toFile(outPng);
-  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null, labelGap: r.labelGap, descender: r.descender };
+  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null, labelGap: r.labelGap, descender: r.descender, lockRegion: r.lockRegion, stackRight: r.stackRight };
 }
 async function renderClosingCard(params, outPng, canvas = "portrait") {
   const cv = CANVAS[canvas] || CANVAS.portrait;
   const r = await pickLayout("closing", params, cv, closingSvg);
   await sharp(Buffer.from(r.svg)).png().toFile(outPng);
-  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null };
+  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null, lockRegion: r.lockRegion };
 }
 
 module.exports = {

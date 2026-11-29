@@ -141,7 +141,7 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
   const lay = layout === "headline_focus" ? {} : { layout };
   const fn = { opening: cards.renderOpeningCard, closing: cards.renderClosingCard, stat: cards.renderStatCard, compare: cards.renderCompareCard, expert: cards.renderExpertCard }[kind];
   const tz = textZones(scene, canvas, zopts);
-  let style = null, legibility = null, lockScrim = 0;
+  let style = null, legibility = null, lockScrim = 0, textPlate = 0;
   const lockRegion = (kind === "opening" || kind === "closing") && cv.hs ? { x: cv.marginX - 30, y: Math.round(cv.lockupCy - cv.hs / 2 - 14), w: cv.maxW, h: cv.hs + 28 } : null;
   if (imageMode(m) && plateBuf) style = await styleMod.styleFor(plateBuf, cv, tz);
   // A headline that still runs past its zone at the smallest size must not fail the Reel: the opening and closing cards give up their
@@ -151,7 +151,9 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
   const paramsNow = async () => {
     const params = { ...cardParams(m, scene, headshotBuf, style, canvas), ...lay, ...(scene.layout_options || {}) };
     if (opts.bigHeadshot) params.bigHeadshot = true;
+    if (opts.presenterBuf && (kind === "opening" || kind === "closing")) { params.presenter = true; params.presenterBuf = opts.presenterBuf; }
     if (lockScrim) params.lockScrim = lockScrim;
+    if (textPlate) params.textPlate = textPlate;
     if (scene.data && scene.data.approvedText && (kind === "expert" || kind === "closing")) params.noShrink = true;
     dropped.forEach((k) => { params[k] = ""; });
     return params;
@@ -173,21 +175,34 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
     if (!r.fits) throw new Error(`Scene ${scene.n} (${scene.composition}) does not fit its zone on ${canvas}`);
     if (!style) break;
     // Measure what was actually drawn against the picture; if too much of the ink is under the floor, add scrim and draw again.
-    legibility = { share: 0, ...(await styleMod.checkLegibility(outPng, plateBuf, cv, style.ink, tz[0])) };
+    // Opening and closing: judge the WHOLE text stack (the zone alone stopped above the lowest lines, which sat over a busy roofline unchecked).
+    const stackRegion = kind === "opening" && r.textBottom ? { x: 0, y: cv.top, w: Math.min(cv.w, r.stackRight || cv.w), h: Math.min(cv.h - cv.top, Math.round(r.textBottom - cv.top + 20)) } : tz[0];
+    legibility = { share: 0, ...(await styleMod.checkLegibility(outPng, plateBuf, cv, style.ink, stackRegion)) };
     // The agent lockup is white small text (the brokerage line is 20-24px): it is measured on its own against the picture, to the stricter small-text floor, and gets a dark plate when it falls short.
     let lockBad = false;
-    if (lockRegion && (scene.composition === "opening_headline_focus" || scene.composition === "closing_headline_focus")) {
+    const lockReg = r.lockRegion || lockRegion;
+    if (lockReg && (scene.composition === "opening_headline_focus" || scene.composition === "closing_headline_focus")) {
       const barePng = outPng + ".bare.png";
       await fn({ ...(await paramsNow()), bareLockup: true }, barePng, canvas);
-      const lg = await styleMod.checkLockup(outPng, barePng, plateBuf, cv, lockRegion, 4.5);
+      const lg = await styleMod.checkLockup(outPng, barePng, plateBuf, cv, lockReg, 4.5);
       try { fs.unlinkSync(barePng); } catch (e) { /* temp file */ }
       legibility.lockup = lg.ratioOfInkPixels; lockBad = lg.samples > 0 && lg.ratioOfInkPixels > 0.08;
     }
-    const headBad = legibility.ratioOfInkPixels > 0.04;
+    // The check has a noise floor of its own (ink beside the gold label counts as under-floor even on a plain white picture). Once the fades are at their limit, the
+    // opening is judged by how far it is ABOVE that floor, measured on the card itself against a plain light (or dark) picture; only a real excess adds the plate.
+    let judgedByExcess = false;
+    if (kind === "opening" && style.scrim >= 1.6 && legibility.ratioOfInkPixels > 0.04) {
+      const flat = await sharp({ create: { width: cv.w, height: cv.h, channels: 3, background: styleMod.hexLum(style.ink) < 0.5 ? "#ffffff" : "#000000" } }).jpeg().toBuffer();
+      const floor = (await styleMod.checkLegibility(outPng, flat, cv, style.ink, stackRegion)).ratioOfInkPixels;
+      legibility.noiseFloor = floor; legibility.ratioOfInkPixels = Math.max(0, Math.round((legibility.ratioOfInkPixels - floor) * 1000) / 1000); judgedByExcess = true;
+    }
+    const headBad = legibility.ratioOfInkPixels > (judgedByExcess ? 0.03 : 0.04);
     if ((!headBad && !lockBad) || attempt >= 5) break;
     let changed = false;
     if (lockBad && lockScrim < 0.7) { lockScrim = Math.min(0.7, lockScrim + 0.2); changed = true; }
     if (headBad && style.scrim < 1.6) { style = { ...style, scrim: Math.min(1.6, (style.scrim || 0) + 0.5) }; changed = true; }
+    // After the fades are at their limit and the words are still hard to read over the picture, a soft plate goes behind the text stack (opening and closing only).
+    else if (headBad && kind === "opening" && textPlate < 0.8) { textPlate = Math.min(0.8, textPlate + 0.35); changed = true; }
     if (!changed) break;
   }
   const verdict = await zones.checkCard(scene.composition, canvas, outPng, zopts);
@@ -201,7 +216,7 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
   const credit = creditText ? await cards.applySourceCredit(outPng, canvas, creditText, cardParams(m, scene, headshotBuf, style, canvas), { withFade: !disclosure }) : null;
   const warnings = [...(r.warnings || [])];
   if (dropped.length) warnings.push(`scene ${scene.n}: the ${dropped.join(" and ")} line${dropped.length > 1 ? "s were" : " was"} left off to fit the ${canvas} frame`);
-  if (legibility && legibility.ratioOfInkPixels > 0.04) warnings.push(`text over the picture is hard to read in ${Math.round(legibility.ratioOfInkPixels * 100)}% of the headline area`);
+  if (legibility && legibility.ratioOfInkPixels > (legibility.noiseFloor !== undefined ? 0.03 : 0.04)) warnings.push(`text over the picture is hard to read in ${Math.round(legibility.ratioOfInkPixels * 100)}% of the headline area`);
   return { png: outPng, headshot: r.headshot || null, disclosure: !!disclosure, credit: credit ? { text: creditText, size: credit.size, lines: credit.lines.length, band: credit.band } : null, warnings, style: style && { ink: style.ink, accent: style.accent, scrim: style.scrim }, legibility };
 }
 
@@ -292,6 +307,10 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
   try {
     onStep("Fetching the prepared assets");
     const headshotBuf = m.brand && m.brand.headshot_key ? await fetchAsset(m.brand.headshot_key) : null;
+    // Nov 29, 2026: the approved seated-at-desk pose (manifest.brand.presenter_key) fills the larger presenter frame on the opening and closing cards. Without it, or when it
+    // cannot be read, the cards keep the circular headshot exactly as before.
+    let presenterBuf = null;
+    if (m.brand && m.brand.presenter_key) { try { presenterBuf = await fetchAsset(m.brand.presenter_key); await sharp(presenterBuf).metadata(); } catch (e) { presenterBuf = null; warnings.push("the approved pose could not be read; the headshot circle is shown"); } }
     const narrationPath = path.join(workDir, "narration.mp3");
     fs.writeFileSync(narrationPath, await fetchAsset(m.audio.narration_key));
     const total = m.scenes[m.scenes.length - 1].window.end;
@@ -339,7 +358,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
             if (!(clipDur > 0.5)) throw new Error("the clip has no usable video");
           } catch (e) { clipFail = String(e.message).slice(0, 120); clipPath = null; }
         }
-        const r = await renderSceneCard(m, sc, canvas, headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath });
+        const r = await renderSceneCard(m, sc, canvas, headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf });
         (checks.style = checks.style || {})[`${format}_${sc.n}`] = { style: r.style, legibility: r.legibility && r.legibility.ratioOfInkPixels };
         r.warnings.forEach((w) => warnings.push(`${format} scene ${sc.n}: ${w}`));
         // Anything that stops the clip from being used leaves the still headshot and is reported.
