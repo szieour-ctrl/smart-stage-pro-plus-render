@@ -335,7 +335,7 @@ async function openingSvg(p, cv) {
 
   // Fit the whole text stack above cv.bottomLimit by shrinking a scale factor.
   let scale = 1, layout;
-  for (; scale >= 0.62; scale -= 0.04) {
+  for (; scale >= (p.noShrink ? 0.999 : 0.62); scale -= 0.04) {
     // One line if it fits at >= 62% of the full size, otherwise up to two balanced lines at a smaller size.
     let ts = Math.round(cv.title * scale), marketLines = [market];
     if ((await measure(market, { family: D(), weight: 800, size: ts })) > cv.maxW) {
@@ -353,13 +353,13 @@ async function openingSvg(p, cv) {
     const eyeLines = eyebrow ? await wrap(eyebrow, cv.maxW, { family: B(), weight: 500, size: es, spacing: 5 }) : [];
     let y = cv.top + 4;
     const rule1 = y; y += 40;
-    const titleBase = y + ts * 0.8; y = titleBase + (marketLines.length - 1) * ts * 1.04 + 10;
+    const titleBase = y + ts * 0.8; y = titleBase + (marketLines.length - 1) * ts * 1.04 + Math.round(ts * 0.3);   // clear of the title's descenders, wrapped or not
     const kindBase = y + ks * 0.82; y = kindBase + 34;
     const rule2 = y; y += 52;
     const subBase = y + ss * 0.8; y += subLines.length * ss * 1.14 + 18;
     const eyeBase = y + es; y = eyeBase + (Math.max(1, eyeLines.length) - 1) * es * 1.5 + 30;
     const rule3 = y; y += 6;
-    layout = { eyeLines, rule1, ts, marketLines, titleBase, ks, kindBase, rule2, ss, subLines, subBase, es, eyeBase, rule3, bottom: y };
+    layout = { fontLines: [...marketLines.map((t) => ({ t, size: ts, family: D(), weight: 800, maxW: cv.maxW })), { t: kind, size: ks, family: D(), weight: 600, maxW: cv.maxW }, ...subLines.map((t) => ({ t, size: ss, family: D(), weight: 500, maxW: cv.subMaxW }))], eyeLines, rule1, ts, marketLines, titleBase, ks, kindBase, rule2, ss, subLines, subBase, es, eyeBase, rule3, bottom: y };
     if (y <= cv.bottomLimit) break;
   }
   const L = layout;
@@ -377,7 +377,7 @@ async function openingSvg(p, cv) {
   ${agent.name ? await lockup(cv, pal, agent, hs, { cx: X, cy: lockCy, circle: true }) : ""}
   ${nb.svg}
 </svg>`;
-  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
+  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, scale, labelGap: Math.round((L.kindBase - L.ks * 0.72) - (L.titleBase + (L.marketLines.length - 1) * L.ts * 1.04)), descender: Math.round(L.ts * 0.24), headshot: hs && agent.name ? { x: X, y: lockCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Closing ---------------------------------------------------------------------
@@ -394,7 +394,7 @@ async function closingSvg(p, cv) {
   const support = p.support || "", tagline = String(p.tagline || "").toUpperCase();
 
   let scale = 1, layout;
-  for (; scale >= 0.62; scale -= 0.04) {
+  for (; scale >= (p.noShrink ? 0.999 : 0.62); scale -= 0.04) {
     const hsz = Math.round(cv.headline * scale);
     const dl = await wrap(dark, cv.maxW, { family: D(), weight: 800, size: hsz });
     const al = await wrap(accent, cv.maxW, { family: D(), weight: 800, size: hsz });
@@ -408,7 +408,7 @@ async function closingSvg(p, cv) {
     const sBase = y + ss * 0.8; y += sl.length * ss * 1.14 + 18;
     const eBase = tagline ? y + es : 0; if (tagline) y = eBase + (tagLines.length - 1) * es * 1.5 + 30;
     const rule3 = y; y += 6;
-    layout = { tagLines, rule1, hsz, dl, al, hBase, rule2, ss, sl, sBase, es, eBase, rule3, bottom: y };
+    layout = { fontLines: [...dl, ...al].map((t) => ({ t, size: hsz, family: D(), weight: 800, maxW: cv.maxW })).concat(sl.map((t) => ({ t, size: ss, family: D(), weight: 500, maxW: cv.subMaxW }))), headLines: dl.length + al.length, tagLines, rule1, hsz, dl, al, hBase, rule2, ss, sl, sBase, es, eBase, rule3, bottom: y };
     if (y <= cv.bottomLimit) break;
   }
   const L = layout;
@@ -435,7 +435,7 @@ async function closingSvg(p, cv) {
   ${lock}
   ${nb.svg}
 </svg>`;
-  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, headshot: hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
+  return { svg, warnings: notice ? [] : ["no MetroList notice (noNotice was set)"], textBottom: L.bottom, limit: cv.bottomLimit, fits: L.bottom <= cv.bottomLimit, fontLines: L.fontLines, headLines: L.headLines, headshot: hs && agent.name && variant !== "portrait" ? { x: X, y: cv.lockupCy - cv.hs / 2, w: cv.hs, h: cv.hs, shape: "circle" } : null };
 }
 
 // Playfair's default figures are old-style (a "4" drops below the line). librsvg can't switch the font
@@ -713,7 +713,7 @@ async function expertSvg(p, cv) {
   const colW = portrait ? cv.maxW : 1000;
   const limit = portrait ? 1540 : 840;
   let L;
-  for (let scale = 1; scale >= 0.6; scale -= 0.04) {
+  for (let scale = 1; scale >= (p.noShrink ? 0.999 : 0.6); scale -= 0.04) {
     const hs = Math.round((portrait ? 112 : 78) * scale), ss = Math.round((portrait ? 60 : 44) * scale), us = Math.round((portrait ? 36 : 27) * scale);
     const dl = await wrap(dark, colW, { family: D(), weight: 800, size: hs });
     const al = await wrap(accent, colW, { family: D(), weight: 800, size: hs });
@@ -744,7 +744,7 @@ async function expertSvg(p, cv) {
     const ptsTop = y;
     const ptsH = !pts.length ? 0 : portrait ? pts.length * rowH : ir * 2 + 10;
     y += ptsH;
-    L = { nStars, starR, starTop, hs, dl, al, stl, ss, sul, us, rule1, hBase, rule2, stBase, suBase, ir, rowH, capS, ttS, items, ptsTop, colWp, bottom: y };
+    L = { fontLines: [...dl, ...al].map((t) => ({ t, size: hs, family: D(), weight: 800, maxW: colW })).concat(sul.map((t) => ({ t, size: us, family: B(), weight: 500, maxW: portrait ? 760 : 900 }))), headLines: dl.length + al.length, nStars, starR, starTop, hs, dl, al, stl, ss, sul, us, rule1, hBase, rule2, stBase, suBase, ir, rowH, capS, ttS, items, ptsTop, colWp, bottom: y };
     if (y <= limit) break;
   }
   let svg = "";
@@ -779,7 +779,7 @@ async function expertSvg(p, cv) {
   ${svg}
   ${p.hideFooter ? "" : T(X, footY, label.toUpperCase(), { size: portrait ? 24 : 20, weight: 500, family: B(), fill: "#FFFFFF", spacing: 5, opacity: 0.95 })}
 </svg>`;
-  return { svg: body, warnings: [], fits: L.bottom <= limit, textBottom: L.bottom, limit };
+  return { svg: body, warnings: [], fits: L.bottom <= limit, textBottom: L.bottom, limit, fontLines: L.fontLines, headLines: L.headLines };
 }
 async function renderExpertCard(params, outPng, canvas = "portrait") {
   const cv = CANVAS[canvas] || CANVAS.portrait;
@@ -787,6 +787,39 @@ async function renderExpertCard(params, outPng, canvas = "portrait") {
   await sharp(Buffer.from(r.svg)).png().toFile(outPng);
   return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit };
 }
+
+/**
+ * measureCard(kind, params, canvas) → { ok, fits, reason, headLines, bottom, limit, widest, maxW }   (Nov 28, 2026)
+ * Measures the card at its APPROVED font size (no shrinking) with the real layout code: the wrapped lines, the vertical space (stars, label, source line and
+ * headline together) and the width of every wrapped line against the safe margins. kind: "opening" | "expert" | "closing". The lip-sync headshot size is assumed
+ * for opening and closing (the stricter limit), so a card that fits here fits with or without a talking clip.
+ */
+const MAX_HEAD_LINES = 4;
+async function measureCore(kind, params, canvas) {
+  const cv = CANVAS[canvas];
+  if (!cv) throw new Error(`Unknown canvas "${canvas}"`);
+  const p = { ...params, noShrink: true, noNotice: true, hideFooter: true, agent: params.agent || { name: "Agent" } };
+  if (kind !== "expert") p.bigHeadshot = true;
+  // The opening card sizes its whole stack to fit. Its words are approved at the size the card has with an ordinary one-line hook: a hook that would make the
+  // card shrink below that size does not fit.
+  let base = null;
+  if (kind === "opening") { const b = await openingSvg({ ...p, noShrink: false, headline: "Ready", bigHeadshot: true }, cv); base = b.scale; p.noShrink = false; }
+  const r = kind === "opening" ? await openingSvg(p, cv) : kind === "closing" ? await closingSvg(p, cv) : await expertSvg(p, cv);
+  if (kind === "opening" && r.scale < base - 0.001) r.fits = false;
+  let widest = 0, maxW = 0, wide = null;
+  for (const l of r.fontLines || []) {
+    const w = await measure(l.t, { family: l.family, weight: l.weight, size: l.size });
+    if (w > widest) widest = w;
+    if (w > l.maxW + 0.5 && !wide) { wide = l; maxW = l.maxW; }
+  }
+  const tooMany = (r.headLines || 0) > MAX_HEAD_LINES;
+  const ok = r.fits && !wide && !tooMany;
+  const reason = ok ? null : wide ? "a word is wider than the safe area" : tooMany ? `more than ${MAX_HEAD_LINES} lines` : "too tall for its area";
+  return { ok, fits: r.fits, reason, headLines: r.headLines || 0, bottom: Math.round(r.textBottom), limit: Math.round(r.limit), widest: Math.round(widest), maxW: Math.round(maxW) };
+}
+
+// Agent Marketing cards draw in the picture-aware look (no brand font), so the measurement does too.
+const measureCard = (kind, params, canvas = "portrait") => withBrandFont((pp) => measureCore(kind, pp, canvas))({ ...params, style: params.style || { ink: "#1D2023", accent: "#B08D3F" } });
 
 // Public API ------------------------------------------------------------------
 // params (opening): { market, kind?, headline, eyebrow?, period:{start,end}, noticeText?, brand?, agent:{name,brokerage}, headshotBuf? }
@@ -803,7 +836,7 @@ async function renderOpeningCard(params, outPng, canvas = "portrait") {
   const cv = CANVAS[canvas] || CANVAS.portrait;
   const r = await pickLayout("opening", params, cv, openingSvg);
   await sharp(Buffer.from(r.svg)).png().toFile(outPng);
-  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null };
+  return { png: outPng, warnings: r.warnings, fits: r.fits, textBottom: r.textBottom, limit: r.limit, headshot: r.headshot || null, labelGap: r.labelGap, descender: r.descender };
 }
 async function renderClosingCard(params, outPng, canvas = "portrait") {
   const cv = CANVAS[canvas] || CANVAS.portrait;
@@ -813,4 +846,4 @@ async function renderClosingCard(params, outPng, canvas = "portrait") {
 }
 
 module.exports = {
-  withBigHeadshot, HEADSHOT_GROWTH, applyDisclosure, applySourceCredit, creditGeometry, statText, renderOpeningCard: withBrandFont(renderOpeningCard), renderClosingCard: withBrandFont(renderClosingCard), renderStatCard: withBrandFont(renderStatCard), renderCompareCard: withBrandFont(renderCompareCard), renderExpertCard: withBrandFont(renderExpertCard), readableOn, contrast, metroListNotice, periodLabel, palette, onColor, CAPTION_BAND, PORTRAIT_ZONE, CANVAS, BRAND_FONTS, LAYOUT_NAMES, GEOM };
+  measureCard, withBigHeadshot, HEADSHOT_GROWTH, applyDisclosure, applySourceCredit, creditGeometry, statText, renderOpeningCard: withBrandFont(renderOpeningCard), renderClosingCard: withBrandFont(renderClosingCard), renderStatCard: withBrandFont(renderStatCard), renderCompareCard: withBrandFont(renderCompareCard), renderExpertCard: withBrandFont(renderExpertCard), readableOn, contrast, metroListNotice, periodLabel, palette, onColor, CAPTION_BAND, PORTRAIT_ZONE, CANVAS, BRAND_FONTS, LAYOUT_NAMES, GEOM };

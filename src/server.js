@@ -640,6 +640,17 @@ app.post("/agent-marketing-excerpt", requireSecret, async (req, res) => {
   }
 });
 
+// POST /agent-marketing-measure  { formats: ["9x16","16x9"], items: [{ id, kind: "opening"|"expert"|"closing", data }] }  ->  { results: [{ id, format, ok, reason, ... }] }
+// Measures each card's words at the approved font size, in every requested format (Nov 28, 2026). Draws nothing and makes no outside call.
+app.post("/agent-marketing-measure", requireSecret, async (req, res) => {
+  try {
+    const out = await require("./lib/agentMarketingMeasure").measureItems(req.body || {});
+    res.json({ results: out });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: String(e.message).slice(0, 200) });
+  }
+});
+
 app.post("/render-agent-marketing", requireSecret, (req, res) => {
   const job = req.body || {};
   if (!job.jobId || !job.manifest || job.manifest.version !== "am-manifest-2") {

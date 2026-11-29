@@ -151,9 +151,12 @@ async function renderSceneCard(m, scene, canvas, headshotBuf, outPng, plateBuf, 
     for (;;) {
       const params = { ...cardParams(m, scene, headshotBuf, style, canvas), ...lay, ...(scene.layout_options || {}) };
       if (opts.bigHeadshot) params.bigHeadshot = true;
+      // Words the subscriber approved at their size (a review's overlays) are never shrunk to fit: a headline or closing card either fits as approved or the render stops.
+      if (scene.data && scene.data.approvedText && (kind === "expert" || kind === "closing")) params.noShrink = true;
       dropped.forEach((k) => { params[k] = ""; });
       const out = await fn(params, outPng, canvas);
-      const next = out.fits ? null : droppable.find((k) => !dropped.includes(k));
+      // A card whose text was approved at its size is never shrunk or trimmed: it fits as approved or the render stops (the text is never dropped silently).
+      const next = out.fits || params.noShrink ? null : droppable.find((k) => !dropped.includes(k));
       if (!next) return out;
       dropped.push(next);
     }
