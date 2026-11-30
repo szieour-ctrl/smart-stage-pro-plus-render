@@ -324,11 +324,35 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
 
       onStep(`Rendering the ${format} backgrounds`);
       const clips = [];
+      const sceneLip = {};   // scene n -> true when the scene's own picture is now the talking clip
       for (const sc of m.scenes) {
         const img = path.join(dir, `plate_${sc.n}`);
         fs.writeFileSync(img, await fetchAsset(sc.visual.image_keys[format]));
         const frames = Math.max(1, Math.round(sc.window.end * FPS) - Math.round(sc.window.start * FPS));
         clips.push(await backgroundClip(img, frames, sc.visual.motion || "push_in", size, path.join(dir, `clip_${sc.n}.mp4`)));
+        // Nov 29, 2026 (Sam): "my scene image" on an opening or closing card. The subscriber's own Image of you for this scene is animated and fills the whole frame;
+        // the card's words are drawn over it later like over any picture. The still plate plays for the first fraction of a second, then the clip takes over.
+        const sreq = lipSync.requestFor(sc, format);
+        if (sreq && sreq.mode === "scene") {
+          const note = (status, reason, extra) => (lipsyncReport[format] = lipsyncReport[format] || []).push({ scene: sc.n, mode: "scene", status, ...(reason ? { reason } : {}), ...(extra || {}) });
+          try {
+            const cp = path.join(dir, `lip_${sc.n}.mp4`);
+            fs.writeFileSync(cp, await fetchAsset(sreq.clipKey));
+            const cd = await probeDuration(cp);
+            if (!(cd > 0.5)) throw new Error("the clip has no usable video");
+            let measured = null;
+            try { measured = await lipAlign.measureLead(cp); } catch (e) { console.error("[lipsync] measurement failed:", String(e.message).slice(0, 160)); }
+            const dl = lipSync.chooseDelay(sc, measured);
+            const out = path.join(dir, `clip_${sc.n}_scene.mp4`);
+            await lipSync.overlayClips(clips[clips.length - 1], [{ n: sc.n, clip: cp, start: dl.delaySec, end: frames / FPS, place: { x: 0, y: 0, w: size.w, h: size.h, shape: "rect", rx: 0 } }], out, dir);
+            clips[clips.length - 1] = out; sceneLip[sc.n] = true;
+            note("used", null, { delay_ms: Math.round(dl.delaySec * 1000), delay_source: dl.source, ...(measured ? { measured_lead_ms: Math.round(measured.leadSec * 1000), match: measured.corr } : {}) });
+          } catch (e) {
+            const why = String(e.message).slice(0, 120);
+            warnings.push(`${format} scene ${sc.n}: no lip sync on the scene image (${why}); the still image is shown`);
+            note("fallback", why);
+          }
+        }
       }
       const list = path.join(dir, "clips.txt");
       fs.writeFileSync(list, clips.map((c) => `file '${c}'`).join("\n"));
@@ -350,7 +374,8 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
       for (let i = 0; i < m.scenes.length; i++) {
         const sc = m.scenes[i], last = i === m.scenes.length - 1;
         // Optional lip-sync clip for this scene (opening/closing): fetched first, so the card can draw the larger headshot only when a clip will use it.
-        const lreq = lipSync.requestFor(sc);
+        const lreq0 = lipSync.requestFor(sc, format);
+        const lreq = lreq0 && lreq0.mode !== "scene" ? lreq0 : null;   // a scene-image clip is already part of the background (above)
         let clipPath = null, clipDur = 0, clipFail = null;
         if (lreq) {
           try {
@@ -360,7 +385,9 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
             if (!(clipDur > 0.5)) throw new Error("the clip has no usable video");
           } catch (e) { clipFail = String(e.message).slice(0, 120); clipPath = null; }
         }
-        const r = await renderSceneCard(m, sc, canvas, headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: presenterFor(presenterBuf, presenterRoles, i, last) });
+        // With the scene's own picture talking, the card carries no headshot badge or seated frame: the person is the picture.
+        const onScene = !!sceneLip[sc.n];
+        const r = await renderSceneCard(m, sc, canvas, onScene ? null : headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: onScene ? null : presenterFor(presenterBuf, presenterRoles, i, last) });
         (checks.style = checks.style || {})[`${format}_${sc.n}`] = { style: r.style, legibility: r.legibility && r.legibility.ratioOfInkPixels };
         r.warnings.forEach((w) => warnings.push(`${format} scene ${sc.n}: ${w}`));
         // Anything that stops the clip from being used leaves the still headshot and is reported.

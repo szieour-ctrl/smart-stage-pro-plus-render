@@ -52,7 +52,9 @@ test("placement: inset box, even sizes, circle or rounded rect; no box means no 
   assert.deepStrictEqual([r.w, r.h, r.rx, r.shape], [394, 514, 27, "rect"]);
   assert.strictEqual(L.placement(null), null);
   assert.strictEqual(L.placement({ x: 0, y: 0, w: 10, h: 10, shape: "circle" }), null);
-  assert.deepStrictEqual(L.requestFor({ lipsync: { clip_key: " k " } }), { clipKey: "k" });
+  assert.deepStrictEqual(L.requestFor({ lipsync: { clip_key: " k " } }), { clipKey: "k", mode: "box" });
+  assert.deepStrictEqual(L.requestFor({ lipsync: { mode: "scene", clip_keys: { "9x16": "a", "16x9": " b " } } }, "16x9"), { clipKey: "b", mode: "scene" });
+  assert.strictEqual(L.requestFor({ lipsync: { mode: "scene", clip_keys: { "9x16": "a" } } }, "16x9"), null);
   assert.strictEqual(L.requestFor({}), null);
   assert.strictEqual(L.requestFor({ lipsync: {} }), null);
 });

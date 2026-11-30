@@ -6,7 +6,7 @@
 //   - The clip is cropped to the headshot's shape (circle or rounded panel), inset a few pixels so the card's ring stays visible.
 //   - The clip's own sound is never used: the finished video keeps SSP's full narration track (with its voice shaping) as the only voice.
 //   - A scene whose clip is missing, unreadable or without a headshot area keeps its still headshot, and the scene is reported as a fallback.
-// manifest scene field (optional; older manifests have none): scene.lipsync = { clip_key }
+// manifest scene field (optional; older manifests have none): scene.lipsync = { clip_key } or, for the scene's own picture, { mode: "scene", clip_keys: { "9x16": key, "16x9": key } }
 "use strict";
 
 const fs = require("fs");
@@ -21,10 +21,16 @@ const ZOOM = 1.06;
 const FADE_IN = 0.15;  // seconds; the card is fading in under it
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { maxBuffer: 1 << 26 }, (e, so, se) => (e ? reject(new Error(`${cmd} failed: ${String(se).slice(-500)}`)) : resolve(so))));
 
-/** The scene's lip-sync request from the manifest: { clipKey } or null. */
-function requestFor(scene) {
-  const k = scene && scene.lipsync && typeof scene.lipsync.clip_key === "string" ? scene.lipsync.clip_key.trim() : "";
-  return k ? { clipKey: k } : null;
+/** The scene's lip-sync request from the manifest: { clipKey, mode } or null. mode "scene" (Nov 29, 2026): the clip IS the scene's own full-frame picture; it has one clip per format (clip_keys). */
+function requestFor(scene, format) {
+  const lip = scene && scene.lipsync;
+  if (!lip) return null;
+  if (lip.mode === "scene") {
+    const k = lip.clip_keys && format && typeof lip.clip_keys[format] === "string" ? lip.clip_keys[format].trim() : "";
+    return k ? { clipKey: k, mode: "scene" } : null;
+  }
+  const k = typeof lip.clip_key === "string" ? lip.clip_key.trim() : "";
+  return k ? { clipKey: k, mode: "box" } : null;
 }
 
 // The clip starts a little after the scene does. 80 ms (the pilot-clip measurement) still left the mouth ahead of the narration on Sam's Nov 27 reels (both clips),
