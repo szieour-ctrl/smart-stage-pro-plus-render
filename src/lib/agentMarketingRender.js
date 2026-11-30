@@ -387,7 +387,7 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
         }
         // With the scene's own picture talking, the card carries no headshot badge or seated frame: the person is the picture.
         const onScene = !!sceneLip[sc.n];
-        const r = await renderSceneCard(m, sc, canvas, onScene ? null : headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: onScene ? null : presenterFor(presenterBuf, presenterRoles, i, last) });
+        const r = await renderSceneCard(m, onScene ? sceneCardText(sc) : sc, canvas, onScene ? null : headshotBuf, path.join(dir, `card_${sc.n}.png`), fs.readFileSync(path.join(dir, `plate_${sc.n}`)), { bigHeadshot: !!clipPath, presenterBuf: onScene ? null : presenterFor(presenterBuf, presenterRoles, i, last) });
         (checks.style = checks.style || {})[`${format}_${sc.n}`] = { style: r.style, legibility: r.legibility && r.legibility.ratioOfInkPixels };
         r.warnings.forEach((w) => warnings.push(`${format} scene ${sc.n}: ${w}`));
         // Anything that stops the clip from being used leaves the still headshot and is reported.
@@ -470,9 +470,17 @@ async function renderAgentMarketing(job, onStep = () => {}, deps = {}) {
 }
 
 // The seated frame is drawn only on the cards the subscriber chose it for (the first scene is the opening, the last is the closing).
+// "My scene image" (Nov 29, 2026, Sam): the person fills the frame, so the card keeps only its title (opening) or its call to action with the agent's name and brokerage (closing).
+// The statement line, report label, supporting line and tagline are left off so nothing sits across the face.
+function sceneCardText(sc) {
+  const comp = String(sc.composition || ""), data = { ...(sc.data || {}) };
+  if (/^opening/.test(comp)) { data.headline = ""; data.eyebrow = ""; }
+  else if (/^closing/.test(comp)) { data.support = ""; data.tagline = ""; }
+  return { ...sc, data };
+}
 function presenterFor(buf, roles, i, last) {
   const role = i === 0 ? "opening" : last ? "closing" : "";
   return buf && role && Array.isArray(roles) && roles.includes(role) ? buf : null;
 }
 
-module.exports = { presenterFor, noSourceLine, disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };
+module.exports = { sceneCardText, presenterFor, noSourceLine, disclosureFor, creditFor, verifyDisclosureInFrame, verifyCreditInFrame, renderAgentMarketing, renderSceneCard, backgroundClip, captionLayer, verifyNoticeInFrame, motionExpr, FORMAT_CANVAS, voiceShapeFilter };

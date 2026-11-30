@@ -22,3 +22,10 @@ test("a full-frame clip covers the picture after its short delay and keeps the s
   assert.ok(!(during[0] > 200 && during[1] < 30), "then the clip covers the whole frame");
   assert.strictEqual(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", `${dir}/out.mp4`]).toString().trim(), "50");
 });
+test("scene-image cards keep only the title (opening) or the call to action (closing)", () => {
+  const { sceneCardText } = require("../src/lib/agentMarketingRender");
+  const o = sceneCardText({ composition: "opening_headline_focus", data: { market: "My Proven Process", headline: "Most sellers...", eyebrow: "X" } });
+  assert.deepStrictEqual([o.data.market, o.data.headline, o.data.eyebrow], ["My Proven Process", "", ""]);
+  const c = sceneCardText({ composition: "closing_headline_focus", data: { headline: ["Drop a question", "in the comments"], support: "Message me", tagline: "T" } });
+  assert.deepStrictEqual([c.data.headline.length, c.data.support, c.data.tagline], [2, "", ""]);
+});
