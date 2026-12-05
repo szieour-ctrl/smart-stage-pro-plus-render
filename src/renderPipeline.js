@@ -30,7 +30,7 @@ const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipelin
 // Reveal's AUTO-PICK path, which was rendering a hallucinated fireplace on
 // a real listing (open_plan_main hero shot, cinematic_push preset) as of
 // the Sep 10 handoff.
-const { applyKlingMotion, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES } = require("./lib/klingMotion");
+const { applyKlingMotion, generateKlingClip, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES } = require("./lib/klingMotion");
 const { generateMusic } = require("./lib/musicGen");
 const { assembleVideo, overlayBadgeOnClip, buildRevealClip, REVEAL_PRESETS, REVEAL_OPENER_DURATION, REVEAL_WIPE_DURATION, REVEAL_CONTINUATION_DURATION, computeClipTimeline, extractMidpointFrame, probeDuration, mapWithConcurrencyLimit, FFMPEG_CONCURRENCY_LIMIT } = require("./lib/assemble");
 const { generateNarration, groupContiguousByRoom } = require("./lib/narrationGen");
@@ -340,6 +340,46 @@ async function processRenderJob(job) {
     // index if a frame is somehow missing it, so this never throws, it just
     // degrades to position-based matching.
 
+    // Kling takes minutes per clip, so every AI Motion job is submitted now and
+    // collected in frame order by the loop below. A failed job still falls back
+    // to Ken Burns there, through applyKlingMotion().
+    const klingInput = (frame) => {
+      // Gated on beforeLocalPath: set only when the before image really downloaded.
+      const hasRealBeforeImage = frame.isBeforeAfter && !!frame.beforeLocalPath;
+      return {
+        imageUrl: hasRealBeforeImage ? frame.remoteBeforeUrl : frame.remoteImageUrl,
+        endImageUrl: hasRealBeforeImage ? frame.remoteImageUrl : undefined,
+        roomType: frame.roomType,
+        // BUG FIX (July 2026): this object never included the preset
+        // field at all, in any prior version of this file — confirmed
+        // via a real test job where every frame was rejected with
+        // "(none — generic default)" despite video-job.js correctly
+        // sending klingMotionPreset in the dispatch payload (bug 2e's
+        // fix). That fix was necessary but not sufficient: this object
+        // construction, independently, dropped the field before it ever
+        // reached klingMotion.js's enforceScopeRules()/buildPrompt(),
+        // both of which read frame.klingMotionPreset specifically. This
+        // means NO custom Kling preset has ever actually been honored in
+        // production until this fix — every Kling-bound frame without a
+        // known pair silently hit the generic-default rejection and fell
+        // back to Ken Burns, regardless of what preset the user selected.
+        klingMotionPreset: frame.klingMotionPreset,
+        durationSeconds: resolveDuration(frame),
+        customPrompt: frame.customPrompt,
+        localPath: frame.localPath,
+        addContinuationMotion: !!frame.addContinuationMotion,
+        continuationPreset: frame.continuationPreset,
+        continuationDurationSeconds: frame.continuationDurationSeconds,
+      };
+    };
+    const pendingKling = new Map();
+    localFrames.forEach((frame, i) => {
+      if (!frame.useAiMotion) return;
+      const pending = generateKlingClip(klingInput(frame), workDir);
+      pending.catch(() => {}); // handled when the loop awaits it
+      pendingKling.set(i, pending);
+    });
+
     for (let i = 0; i < localFrames.length; i++) {
       const frame = localFrames[i];
       let clipPath;
@@ -374,33 +414,8 @@ async function processRenderJob(job) {
         // remote one didn't. Now gated on beforeLocalPath specifically,
         // the one field that reflects whether the download ACTUALLY
         // succeeded, not just whether one was originally expected.
-        const hasRealBeforeImage = frame.isBeforeAfter && !!frame.beforeLocalPath;
         const result = await applyKlingMotion(
-          {
-            imageUrl: hasRealBeforeImage ? frame.remoteBeforeUrl : frame.remoteImageUrl,
-            endImageUrl: hasRealBeforeImage ? frame.remoteImageUrl : undefined,
-            roomType: frame.roomType,
-            // BUG FIX (July 2026): this object never included the preset
-            // field at all, in any prior version of this file — confirmed
-            // via a real test job where every frame was rejected with
-            // "(none — generic default)" despite video-job.js correctly
-            // sending klingMotionPreset in the dispatch payload (bug 2e's
-            // fix). That fix was necessary but not sufficient: this object
-            // construction, independently, dropped the field before it ever
-            // reached klingMotion.js's enforceScopeRules()/buildPrompt(),
-            // both of which read frame.klingMotionPreset specifically. This
-            // means NO custom Kling preset has ever actually been honored in
-            // production until this fix — every Kling-bound frame without a
-            // known pair silently hit the generic-default rejection and fell
-            // back to Ken Burns, regardless of what preset the user selected.
-            klingMotionPreset: frame.klingMotionPreset,
-            durationSeconds: resolveDuration(frame),
-            customPrompt: frame.customPrompt,
-            localPath: frame.localPath,
-            addContinuationMotion: !!frame.addContinuationMotion,
-            continuationPreset: frame.continuationPreset,
-            continuationDurationSeconds: frame.continuationDurationSeconds,
-          },
+          klingInput(frame),
           workDir,
           // FIX (July 14, 2026 — real test failure): was passing the
           // original `frame` straight through, unchanged — meaning
@@ -414,7 +429,8 @@ async function processRenderJob(job) {
           // explicit: a Kling failure always means Ken Burns renders
           // with auto, stated directly instead of arrived at via a
           // failed lookup.
-          () => applyMotionPreset({ ...frame, motionPreset: "auto" }, workDir, carryZoom)
+          () => applyMotionPreset({ ...frame, motionPreset: "auto" }, workDir, carryZoom),
+          pendingKling.get(i)
         );
         clipPath = result.path;
         carryZoom = result.endingZoom;
