@@ -749,7 +749,7 @@ async function generateKlingClip(frame, workDir) {
   // same assembleVideo() pipeline as Ken Burns clips — from this point
   // forward, the rest of the pipeline doesn't know or care whether a
   // clip came from FFmpeg or Kling.
-  const outputPath = path.join(workDir, `kling_${Date.now()}.mp4`);
+  const outputPath = path.join(workDir, `kling_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`);
   const response = await axios.get(videoUrl, { responseType: "arraybuffer" });
   fs.writeFileSync(outputPath, response.data);
 
@@ -763,14 +763,16 @@ async function generateKlingClip(frame, workDir) {
 // (API down, scope rejection, fal.ai account issue) falls back to the
 // proven Ken Burns path rather than failing the entire video job.
 
-async function applyKlingMotion(frame, workDir, fallbackFn) {
+// pendingClip: optional promise from an earlier generateKlingClip() call, so the
+// job can be submitted at the start of the render and collected here.
+async function applyKlingMotion(frame, workDir, fallbackFn, pendingClip) {
   let clipPath;
 
   // Kling generation has its own try/catch — if THIS fails, we have no
   // usable clip at all, so falling back to Ken Burns from scratch is
   // correct here.
   try {
-    clipPath = await generateKlingClip(frame, workDir);
+    clipPath = await (pendingClip || generateKlingClip(frame, workDir));
     console.log(`  [Kling] Clip ready: ${clipPath}`);
   } catch (err) {
     console.error(`  [Kling] Generation failed, falling back to Ken Burns: ${err.message}`);
