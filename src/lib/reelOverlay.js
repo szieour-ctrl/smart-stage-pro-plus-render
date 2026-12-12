@@ -329,6 +329,23 @@ function probeDuration(file) {
   });
 }
 
+// Dec 12, 2026: each layer is cut to the part that actually shows, and placed back where it was. ffmpeg holds many frames of every layer at once, so
+// full-screen caption pictures took about 50 MB each and a 60-second Reel passed the 8 GB limit (killed by SIGKILL). The picture is the same.
+// Edges are kept on even pixels so colour sampling is unchanged.
+async function cropLayer(png, outPng) {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let x0 = info.width, y0 = info.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+    if (!data[(y * info.width + x) * 4 + 3]) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = 1; y1 = 1; }
+  x0 -= x0 % 2; y0 -= y0 % 2;
+  const width = Math.min(info.width - x0, x1 - x0 + 1 + ((x1 - x0 + 1) % 2)), height = Math.min(info.height - y0, y1 - y0 + 1 + ((y1 - y0 + 1) % 2));
+  await sharp(png).ensureAlpha().extract({ left: x0, top: y0, width, height }).png().toFile(outPng);
+  return { png: outPng, x: x0, y: y0 };
+}
+
 // Composite any number of PNG layers onto baseVideo. layers: [{ png, startSec, fadeSec }].
 // Each layer fades in at startSec and stays on to the end. overlay=shortest=1 ends each
 // (looped) PNG input with the base video. Audio is copied untouched.
@@ -344,7 +361,9 @@ async function compositeLayers(baseVideo, layers, outVideo) {
     const fo = l.endSec != null ? (l.fadeOutSec ?? 0.4) : 0;
     return { start, fade, end, fo, dur: Math.max(0.2, end - start) };
   });
-  layers.forEach((l, i) => args.push("-framerate", "25", "-loop", "1", "-t", (meta[i].dur + 0.1).toFixed(3), "-i", l.png));
+  const cut = [];
+  for (let i = 0; i < layers.length; i++) cut.push(await cropLayer(layers[i].png, `${outVideo}.layer${i}.png`));
+  layers.forEach((l, i) => args.push("-framerate", "25", "-loop", "1", "-t", (meta[i].dur + 0.1).toFixed(3), "-i", cut[i].png));
   const parts = [];
   let prev = "0:v";
   layers.forEach((l, i) => {
@@ -353,7 +372,7 @@ async function compositeLayers(baseVideo, layers, outVideo) {
     if (m.fo > 0) f += `,fade=t=out:st=${Math.max(0, m.dur - m.fo).toFixed(3)}:d=${m.fo}:alpha=1`;
     f += `,setpts=PTS+${m.start.toFixed(3)}/TB`;
     parts.push(`${f}[ov${i}]`);
-    parts.push(`[${prev}][ov${i}]overlay=0:0:format=auto:eof_action=pass[v${i}]`);
+    parts.push(`[${prev}][ov${i}]overlay=${cut[i].x}:${cut[i].y}:format=auto:eof_action=pass[v${i}]`);
     prev = `v${i}`;
   });
   parts.push(`[${prev}]format=yuv420p[out]`);
