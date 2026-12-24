@@ -16,6 +16,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const { processRenderJob } = require("./renderPipeline");
 const { processCorrectBatch, correctOneImage } = require("./lib/correctPipeline");
+const { createStoredCorrect } = require("./lib/storedCorrect");
 const { generateLtxContinuationClip } = require("./lib/ltxMotion");
 const { runHdrTest } = require("./lib/hdrTestPipeline");
 // NEW (this session — /test-motion diagnostic route): isolated Ken Burns
@@ -32,6 +33,8 @@ const renderGate = require("./lib/renderGate");
 const { notifyWebhook } = require("./lib/notify");
 
 const app = express();
+// UX-001 Phase 2: stored-file Smart Correct. Mounted before the general body parser because its signature covers the raw body.
+createStoredCorrect({ correctOneImage }).mount(app);
 app.use(express.json({ limit: "10mb" }));
 // Smart Correct's per-image upload route needs a bigger body limit than
 // every other route on this server — a single high-res iPhone photo's
