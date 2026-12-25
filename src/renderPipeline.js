@@ -17,6 +17,7 @@ const { downloadFrames } = require("./lib/downloadFrames");
 const { applyMotionPreset, resolveDuration } = require("./lib/motionPresets");
 const { badgePathFor } = require("./lib/badgeAssets");
 const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipeline");
+const { planRevealTransitions, rampFrames, buildRampClip, AI_CLIP_SECONDS } = require("./lib/rampReveal");
 // FULL KLING REVERT (Sep 10, 2026) — ltxMotion.js require() removed
 // entirely. Room Reveal's continuation phase (the last remaining LTX
 // caller in this file) now dispatches to klingMotion.js's
@@ -32,7 +33,7 @@ const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipelin
 // the Sep 10 handoff.
 const { applyKlingMotion, generateKlingClip, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES } = require("./lib/klingMotion");
 const { generateMusic } = require("./lib/musicGen");
-const { assembleVideo, overlayBadgeOnClip, buildRevealClip, REVEAL_PRESETS, REVEAL_OPENER_DURATION, REVEAL_WIPE_DURATION, REVEAL_CONTINUATION_DURATION, computeClipTimeline, extractMidpointFrame, probeDuration, mapWithConcurrencyLimit, FFMPEG_CONCURRENCY_LIMIT } = require("./lib/assemble");
+const { assembleVideo, overlayBadgeOnClip, buildRevealClip, REVEAL_PRESETS, REVEAL_OPENER_DURATION, REVEAL_WIPE_DURATION, REVEAL_CONTINUATION_DURATION, computeClipTimeline, extractMidpointFrame, probeDuration, mapWithConcurrencyLimit, FFMPEG_CONCURRENCY_LIMIT, NORMALIZE_FPS } = require("./lib/assemble");
 const { generateNarration, groupContiguousByRoom } = require("./lib/narrationGen");
 const { uploadToS3 } = require("./lib/s3Upload");
 const { notifyWebhook } = require("./lib/notify");
@@ -380,6 +381,8 @@ async function processRenderJob(job) {
       pendingKling.set(i, pending);
     });
 
+    const revealTransitions = planRevealTransitions(localFrames);
+
     for (let i = 0; i < localFrames.length; i++) {
       const frame = localFrames[i];
       let clipPath;
@@ -559,8 +562,14 @@ async function processRenderJob(job) {
         // before the wipe into the staged continuation. labelText is a
         // no-op everywhere else in this file (continuation phase, standalone
         // clips) since only this call site sets it.
+        let transition = revealTransitions[i];
+        if (transition === "ai" && !KLING_MOTION_TEMPLATES[endMotion]) transition = "wipe";
+        // The AI variant shows the Original longer, before the clip and again after it.
+        const rampPlan = transition === "ai" ? rampFrames("ai", continuationDuration) : null;
+        const openerDuration = rampPlan ? Math.max(rampPlan.before, rampPlan.after) / NORMALIZE_FPS : REVEAL_OPENER_DURATION;
+
         const openerResult = await applyMotionPreset(
-          { ...frame, localPath: frame.beforeLocalPath, motionPreset: preset.openerMotion, durationSeconds: REVEAL_OPENER_DURATION, labelText: "Original" },
+          { ...frame, localPath: frame.beforeLocalPath, motionPreset: preset.openerMotion, durationSeconds: openerDuration, labelText: "Original" },
           workDir,
           1.0
         );
@@ -599,13 +608,16 @@ async function processRenderJob(job) {
         if (isKlingEndMotion) {
           try {
             const klingResult = await generateKlingRevealContinuation(
-              { ...frame, continuationDurationSeconds: continuationDuration },
+              transition === "ai"
+                ? { ...frame, continuationDurationSeconds: AI_CLIP_SECONDS, minDurationSeconds: AI_CLIP_SECONDS }
+                : { ...frame, continuationDurationSeconds: continuationDuration },
               endMotion,
               workDir,
               job.jobId
             );
             continuationResult = klingResult;
-            actualContinuationDuration = klingResult.klingDuration;
+            // The 3 s AI reveal keeps the scene's own length; only the clip inside it is short.
+            actualContinuationDuration = transition === "ai" ? continuationDuration : klingResult.klingDuration;
             if (cleanMode && frame.badgePngPath) {
               const badgedPath = await overlayBadgeOnClip(klingResult.path, frame.badgePngPath, workDir, `kling_reveal_badged_${i}.mp4`, false);
               continuationResult = { ...klingResult, path: badgedPath };
@@ -625,6 +637,7 @@ async function processRenderJob(job) {
               1.0
             );
             actualContinuationDuration = continuationDuration;
+            transition = "wipe";
           }
         } else {
           continuationResult = await applyMotionPreset(
@@ -634,18 +647,27 @@ async function processRenderJob(job) {
           );
         }
 
-        clipPath = await buildRevealClip(
-          openerResult.path,
-          continuationResult.path,
-          presetKey,
-          workDir,
-          `reveal_${path.basename(frame.localPath, path.extname(frame.localPath))}.mp4`,
-          actualContinuationDuration
-        );
+        const revealName = `reveal_${path.basename(frame.localPath, path.extname(frame.localPath))}.mp4`;
+        if (transition !== "wipe") {
+          try {
+            clipPath = await buildRampClip(openerResult.path, continuationResult.path, transition, workDir, revealName, actualContinuationDuration);
+          } catch (err) {
+            console.error(`  [${job.jobId}] [Reveal] ${err.message}; using the standard wipe.`);
+            if (transition === "ai") {
+              // A 3 s clip cannot fill a wipe scene, so the scene goes back to Ken Burns.
+              continuationResult = await applyMotionPreset({ ...frame, motionPreset: "push_in", durationSeconds: continuationDuration }, workDir, 1.0);
+              endMotion = "push_in";
+            }
+            transition = "wipe";
+          }
+        }
+        if (transition === "wipe") {
+          clipPath = await buildRevealClip(openerResult.path, continuationResult.path, presetKey, workDir, revealName, actualContinuationDuration);
+        }
         carryZoom = 1.0; // reset after a reveal beat
         verticalSpecs[i] = {
           kind: "reveal", presetKey, openerMotion: preset.openerMotion,
-          endMotion, continuationDuration: actualContinuationDuration,
+          endMotion, continuationDuration: actualContinuationDuration, transition,
         };
 
         if (job.wantsNarration) {

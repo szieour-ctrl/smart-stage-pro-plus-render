@@ -648,7 +648,7 @@ async function generateKlingClip(frame, workDir) {
   // bite in practice — but the clamp itself needs to be correct
   // regardless of what currently happens to avoid it.
   const rawDuration = frame.durationSeconds || 5;
-  const roundedDuration = Math.min(15, Math.max(5, Math.round(rawDuration)));
+  const roundedDuration = Math.min(15, Math.max(frame.minDurationSeconds || 5, Math.round(rawDuration)));
   const duration = String(roundedDuration);
 
   // NEW (Sep 10, 2026) — two-image crop workflow, ported from
@@ -833,7 +833,8 @@ async function generateKlingRevealContinuation(frame, endMotion, workDir, jobId)
   ensureConfigured();
 
   const rawDuration = frame.continuationDurationSeconds || 5;
-  const klingDuration = Math.min(15, Math.max(5, Math.round(rawDuration)));
+  // Speed-ramp reveals ask for 3 s (frame.minDurationSeconds); everything else keeps the 5 s floor.
+  const klingDuration = Math.min(15, Math.max(frame.minDurationSeconds || 5, Math.round(rawDuration)));
 
   console.log(
     `  [${jobId}] [Kling] Reveal continuation — preset: "${endMotion}", requested ${rawDuration}s, rendering at ${klingDuration}s`
@@ -846,6 +847,7 @@ async function generateKlingRevealContinuation(frame, endMotion, workDir, jobId)
       klingMotionPreset: endMotion,
       isOpenPlan: frame.isOpenPlan,
       durationSeconds: klingDuration,
+      minDurationSeconds: frame.minDurationSeconds,
     },
     workDir
   );

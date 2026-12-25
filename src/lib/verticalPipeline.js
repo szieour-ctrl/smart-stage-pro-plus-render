@@ -13,14 +13,15 @@
 // Spec per frame (recorded by renderPipeline.js while building the 16:9 clips):
 //   { kind: "kb" }
 //   { kind: "kling", clipPath }                         (16:9 clip, used for its real duration)
-//   { kind: "reveal", presetKey, openerMotion, endMotion, continuationDuration }
+//   { kind: "reveal", presetKey, openerMotion, endMotion, continuationDuration, transition }
 
 const path = require("path");
 const fs = require("fs");
 const { applyMotionPreset, resolveDuration, VALID_PRESETS } = require("./motionPresets");
 const { mapKlingPresetToKenBurns, toVerticalKenBurns } = require("./verticalMotionMap");
 const { findFocalPoint } = require("./focalPoint");
-const { buildRevealClip, REVEAL_OPENER_DURATION, probeDuration, mapWithConcurrencyLimit } = require("./assemble");
+const { buildRampClip, rampFrames, AI_CLIP_SECONDS } = require("./rampReveal");
+const { buildRevealClip, NORMALIZE_FPS, REVEAL_OPENER_DURATION, probeDuration, mapWithConcurrencyLimit } = require("./assemble");
 
 const V_CANVAS = { w: 1080, h: 1920 };
 
@@ -57,19 +58,21 @@ function createVerticalRenderer({ jobId, localFrames, workDir, focalPromise }) {
     const vBase = { ...frame, vertical: true, focal };
 
     if (spec.kind === "reveal") {
+      const transition = spec.transition || "wipe";
+      const ramp = transition === "ai" ? rampFrames("ai", spec.continuationDuration) : null;
       const opener = await applyMotionPreset(
         { ...vBase, localPath: frame.beforeLocalPath, motionPreset: spec.openerMotion,
-          durationSeconds: REVEAL_OPENER_DURATION, labelText: "Original" },
+          durationSeconds: ramp ? Math.max(ramp.before, ramp.after) / NORMALIZE_FPS : REVEAL_OPENER_DURATION, labelText: "Original" },
         vdir, 1.0
       );
+      // 9:16 makes no second AI call: a Ken Burns stand-in of the same length sits in the AI clip's place.
       const cont = await applyMotionPreset(
-        { ...vBase, motionPreset: safeVerticalPreset(spec.endMotion), durationSeconds: spec.continuationDuration },
+        { ...vBase, motionPreset: safeVerticalPreset(spec.endMotion), durationSeconds: ramp ? AI_CLIP_SECONDS : spec.continuationDuration },
         vdir, 1.0
       );
-      clipPaths[i] = await buildRevealClip(
-        opener.path, cont.path, spec.presetKey, vdir,
-        `reveal_v_${i}.mp4`, spec.continuationDuration, V_CANVAS
-      );
+      clipPaths[i] = transition === "wipe"
+        ? await buildRevealClip(opener.path, cont.path, spec.presetKey, vdir, `reveal_v_${i}.mp4`, spec.continuationDuration, V_CANVAS)
+        : await buildRampClip(opener.path, cont.path, transition, vdir, `reveal_v_${i}.mp4`, spec.continuationDuration, V_CANVAS);
       carryZoom = 1.0;
       return;
     }
