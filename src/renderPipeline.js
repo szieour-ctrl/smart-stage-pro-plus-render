@@ -17,7 +17,7 @@ const { downloadFrames } = require("./lib/downloadFrames");
 const { applyMotionPreset, resolveDuration } = require("./lib/motionPresets");
 const { badgePathFor } = require("./lib/badgeAssets");
 const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipeline");
-const { planRevealTransitions, rampFrames, buildRampClip, AI_CLIP_SECONDS } = require("./lib/rampReveal");
+const { planRevealTransitions, rampFrames, buildRampClip, revealOutcome, AI_CLIP_SECONDS } = require("./lib/rampReveal");
 // FULL KLING REVERT (Sep 10, 2026) — ltxMotion.js require() removed
 // entirely. Room Reveal's continuation phase (the last remaining LTX
 // caller in this file) now dispatches to klingMotion.js's
@@ -593,6 +593,7 @@ async function processRenderJob(job) {
         // also make verifyClipDuration fire a false [PADDING MISMATCH] on
         // every single Kling reveal clip.
         let continuationResult;
+        let aiDelivered = false;   // set once a real AI clip is in the scene
         let actualContinuationDuration = continuationDuration;
         const isKlingEndMotion = !!KLING_MOTION_TEMPLATES[endMotion];
         // FULL KLING REVERT (Sep 10, 2026) — this branch previously called
@@ -616,6 +617,7 @@ async function processRenderJob(job) {
               job.jobId
             );
             continuationResult = klingResult;
+            aiDelivered = true;
             // The 3 s AI reveal keeps the scene's own length; only the clip inside it is short.
             actualContinuationDuration = transition === "ai" ? continuationDuration : klingResult.klingDuration;
             if (cleanMode && frame.badgePngPath) {
@@ -657,6 +659,7 @@ async function processRenderJob(job) {
               // A 3 s clip cannot fill a wipe scene, so the scene goes back to Ken Burns.
               continuationResult = await applyMotionPreset({ ...frame, motionPreset: "push_in", durationSeconds: continuationDuration }, workDir, 1.0);
               endMotion = "push_in";
+              aiDelivered = false;
             }
             transition = "wipe";
           }
@@ -665,6 +668,8 @@ async function processRenderJob(job) {
           clipPath = await buildRevealClip(openerResult.path, continuationResult.path, presetKey, workDir, revealName, actualContinuationDuration);
         }
         carryZoom = 1.0; // reset after a reveal beat
+        // An AI Motion reveal that ended up as Ken Burns is reported like any other fallback, so its Images are returned.
+        if (frame.revealEngine === "kling") klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
         verticalSpecs[i] = {
           kind: "reveal", presetKey, openerMotion: preset.openerMotion,
           endMotion, continuationDuration: actualContinuationDuration, transition,
@@ -687,6 +692,8 @@ async function processRenderJob(job) {
         clipPath = result.path;
         carryZoom = result.endingZoom;
         verticalSpecs[i] = { kind: "kb" };
+        // An AI Motion reveal whose Original could not be loaded renders as a plain Ken Burns scene.
+        if (frame.useRevealEffect && frame.revealEngine === "kling") klingFrameOutcomes.push(revealOutcome(frame, i, false));
 
         // Kling frames are deliberately excluded from this check — Kling's
         // own returned duration routinely differs from what was requested

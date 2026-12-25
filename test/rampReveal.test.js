@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { planRevealTransitions, rampFrames } = require("../src/lib/rampReveal");
+const { planRevealTransitions, rampFrames, revealOutcome } = require("../src/lib/rampReveal");
 
 const reveal = (engine) => ({ useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "b.jpg", revealEngine: engine });
 const plain = {};
@@ -26,4 +26,9 @@ test("ramp variants keep the wipe scene's length", () => {
     }
     assert.strictEqual(rampFrames("ai", continuation, 20).middle, 60);
   }
+});
+
+test("an AI reveal that fell back to Ken Burns is reported so its Images are returned", () => {
+  assert.deepStrictEqual(revealOutcome({ sequenceOrder: 4 }, 1, false), { sequenceOrder: 4, outcome: "ken_burns_fallback" });
+  assert.deepStrictEqual(revealOutcome({}, 2, true), { sequenceOrder: 2, outcome: "kling" });
 });

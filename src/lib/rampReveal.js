@@ -66,4 +66,10 @@ async function buildRampClip(openerPath, continuationPath, transition, workDir, 
   return outputPath;
 }
 
-module.exports = { planRevealTransitions, rampFrames, buildRampClip, AI_CLIP_SECONDS };
+// What the site is told about an AI Motion reveal, in the same shape as a standalone AI Motion frame.
+const revealOutcome = (frame, i, aiDelivered) => ({
+  sequenceOrder: frame.sequenceOrder !== undefined ? frame.sequenceOrder : i,
+  outcome: aiDelivered ? "kling" : "ken_burns_fallback",
+});
+
+module.exports = { planRevealTransitions, rampFrames, buildRampClip, revealOutcome, AI_CLIP_SECONDS };
