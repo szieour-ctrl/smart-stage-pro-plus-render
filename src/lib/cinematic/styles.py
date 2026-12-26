@@ -104,7 +104,7 @@ def extend(segs, seconds_available, second):
     return segs + [(0.8, second, "ramp", False), (1.4, (second[0], second[1], second[2] * 1.05), "linear", True)]
 
 
-HOLD = 1.0  # the camera stays on a feature at least this long after the narration starts naming it
+HOLD = 1.8  # the camera stays on a feature at least this long after the narration starts naming it
 
 
 def cue_window(start, segs, feature):
