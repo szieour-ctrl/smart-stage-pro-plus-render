@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Renders a scene plan to one silent 16:9 MP4.  usage: render.py plan.json out.mp4
+
+plan = {"fps":30, "width":1920, "height":1080, "scenes":[{
+  "style": "ai_zoom", "seconds": 7, "image": "final.jpg", "original": "before.jpg" | null,
+  "clip": "kling3s.mp4" | null, "disclosure": "enhanced" | "enhanced_recomposed" | "none",
+  "features": [[cx, cy, zoom], ...], "light": [x, y], "shutter": null, "direction": 1 }]}
+
+The engine renders what the plan says. Choosing styles and focal points is the planner's job.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import cv2
+
+sys.path.insert(0, os.path.dirname(__file__))
+import engine as E  # noqa: E402
+import styles as S  # noqa: E402
+from label import FILES, Label  # noqa: E402
+
+OPEN_FRAMES = 5
+LABEL_AT = 0.2  # the label comes on a fifth of the way through a wipe, as in the approved samples
+HANDOVER_SECONDS = 0.47
+
+
+def _read(path):
+    img = cv2.imread(path)  # applies EXIF rotation
+    if img is None:
+        raise ValueError("cannot read image " + os.path.basename(path))
+    return img
+
+
+class Clip:
+    """The AI clip, played at its own speed: output time picks the source frame."""
+
+    def __init__(self, path, ow, oh):
+        cap = cv2.VideoCapture(path)
+        self.fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
+        self.frames = []
+        while len(self.frames) < int(round(S.AI_SECONDS * self.fps)):
+            ok, frame = cap.read()
+            if not ok:
+                break
+            self.frames.append(frame)
+        cap.release()
+        if len(self.frames) < int(S.AI_SECONDS * self.fps) - 2:
+            raise ValueError("AI clip is shorter than 3 seconds")
+        self.ow, self.oh = ow, oh
+
+    def at(self, t):
+        frame = self.frames[min(int(t * self.fps + 1e-6), len(self.frames) - 1)]
+        return E.view(frame, S.FULL, self.ow, self.oh)
+
+
+def check(scene):
+    style = scene.get("style")
+    if style not in S.STYLES:
+        raise ValueError("unknown style %r" % style)
+    if S.STYLES[style][1] and not scene.get("original"):
+        raise ValueError(style + " needs a verified original and enhanced pair")
+    if scene.get("clip") and style != "ai_zoom":
+        raise ValueError("an AI clip belongs to the ai_zoom style")
+    if style == "ai_zoom" and not scene.get("clip"):
+        raise ValueError("ai_zoom needs its 3 second clip")
+    if scene.get("disclosure") not in list(FILES) + ["none"]:
+        raise ValueError("every scene must state its disclosure")
+    if scene.get("shutter") not in (None,) + E.SHUTTERS:
+        raise ValueError("unknown shutter %r" % scene.get("shutter"))
+
+
+def assign_shutters(scenes):
+    """Fill in shutter looks: a style's own look first, otherwise the next of the five. Neighbours differ."""
+    looks, turn, previous = [], 0, None
+    for scene in scenes:
+        look = scene.get("shutter") or S.STYLES[scene["style"]][2]
+        if not scene.get("shutter") and (look is None or look == previous):
+            while True:
+                look = E.SHUTTERS[turn % len(E.SHUTTERS)]
+                turn += 1
+                if look != previous:
+                    break
+        looks.append(look)
+        previous = look
+    return looks
+
+
+def scene_frames(scene, fps, ow, oh):
+    """Yields (frame, shows_enhanced) for one scene, without shutter or label."""
+    style = scene["style"]
+    after = _read(scene["image"])
+    pair = bool(scene.get("original"))
+    before = _read(scene["original"]) if pair else None
+    clip = Clip(scene["clip"], ow, oh) if scene.get("clip") else None
+    seconds = float(scene.get("seconds") or S.STYLES[style][0])
+
+    raw = scene.get("features") or [[0.36, 0.52, 1.8], [0.66, 0.56, 1.8]]
+    if len(raw) == 1:
+        raw = [raw[0], [1 - raw[0][0], raw[0][1], raw[0][2]]]
+    features = [(f[0], f[1], min(f[2], E.zoom_limit(after, f, ow))) for f in raw]
+    light = scene.get("light") or (0.5, 0.42)
+    start, segments, wipe = S.build(style, pair, features, scene.get("direction", 1), light)
+    wipes = E.Wipes(ow, oh, light)
+
+    lead = 0.0  # seconds before the camera segments begin
+    if clip:
+        lead = S.AI_SECONDS + (wipe[1] + wipe[2] if wipe else 0.0)
+    camera_seconds = seconds - lead - S.SHUTTER_SECONDS
+    keys, t = [(0.0, start, "linear")], 0.0
+    for length, cam, ease in S.timed(segments, camera_seconds):
+        t += length
+        keys.append((t, cam, ease))
+
+    for i in range(int(round(seconds * fps))):
+        now = i / fps
+        if clip and now < lead:
+            wipe_len = wipe[2] if wipe else 0.0
+            wipe_start = wipe[1] if wipe else 0.0
+            u = 1.0 if not wipe else E.clamp01((now - wipe_start) / wipe_len)
+            if u <= 0:
+                yield E.view(before, S.FULL, ow, oh), False
+            elif u < 1:
+                mask = wipes.mask(wipe[0], E.EASE["smooth"](u))
+                yield E.wipe(E.view(before, S.FULL, ow, oh), clip.at(0), mask), u > LABEL_AT
+            else:
+                yield clip.at(now - (lead - S.AI_SECONDS)), True
+            continue
+        local = now - lead
+        if clip:
+            # the clip's last frame ramps into the full-resolution photo, then on to the feature
+            frame = E.moving(after, keys, local, fps, ow, oh)
+            u = local / HANDOVER_SECONDS
+            if u < 1:
+                frame = E.radial_handover(clip.at(S.AI_SECONDS), frame, u)
+            yield frame, True
+            continue
+        if not wipe:
+            yield E.moving(after, keys, local, fps, ow, oh), True
+            continue
+        kind, w_start, w_len, holds = wipe
+        if holds:  # half and half: go to the middle, hold, snap across
+            u = 0.5 * E.EASE["out"](E.clamp01((now - w_start) / 0.6))
+            u += 0.5 * E.EASE["ramp"](E.clamp01((now - (w_start + w_len - 0.35)) / 0.35))
+        else:
+            u = E.EASE["smooth"](E.clamp01((now - w_start) / w_len))
+        if u <= 0:
+            yield E.moving(before, keys, local, fps, ow, oh), False
+        elif u >= 1:
+            yield E.moving(after, keys, local, fps, ow, oh), True
+        else:
+            mask = wipes.mask(kind, u)
+            frame = E.wipe(E.moving(before, keys, local, fps, ow, oh), E.moving(after, keys, local, fps, ow, oh), mask)
+            yield frame, u > LABEL_AT
+
+
+def render(plan, out):
+    scenes = plan.get("scenes") or []
+    if not 1 <= len(scenes) <= 30:
+        raise ValueError("a plan has 1 to 30 scenes")
+    for scene in scenes:
+        check(scene)
+    fps, ow, oh = int(plan.get("fps", 30)), int(plan.get("width", 1920)), int(plan.get("height", 1080))
+    looks = assign_shutters(scenes)
+    labels = {}
+    ff = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (ow, oh),
+         "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-threads", "2",
+         "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    total, report = 0, []
+    try:
+        for n, scene in enumerate(scenes):
+            count = int(round(float(scene.get("seconds") or S.STYLES[scene["style"]][0]) * fps))
+            close_frames = int(round(S.SHUTTER_SECONDS * fps))
+            kind = scene["disclosure"]
+            if kind != "none" and kind not in labels:
+                labels[kind] = Label(kind, ow, oh)
+            for i, (frame, enhanced) in enumerate(scene_frames(scene, fps, ow, oh)):
+                left = count - 1 - i
+                if left < close_frames and n < len(scenes) - 1:
+                    u = E.clamp01((close_frames - left) / close_frames)
+                    frame = E.shutter(frame, looks[n], u * u * (3 - 2 * u), False)
+                elif n > 0 and i < OPEN_FRAMES:
+                    u = 1 - (i + 1) / (OPEN_FRAMES + 1)
+                    frame = E.shutter(frame, looks[n - 1], u * u * (3 - 2 * u), True)
+                if enhanced and kind != "none":
+                    frame = labels[kind](frame)
+                ff.stdin.write(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
+                total += 1
+            report.append({"style": scene["style"], "frames": count, "shutter": looks[n] if n < len(scenes) - 1 else None})
+    except BaseException:
+        ff.stdin.close()
+        ff.wait()
+        if os.path.exists(out):
+            os.remove(out)
+        raise
+    ff.stdin.close()
+    if ff.wait() != 0:
+        raise RuntimeError("ffmpeg failed")
+    return {"frames": total, "fps": fps, "seconds": total / fps, "scenes": report}
+
+
+if __name__ == "__main__":
+    try:
+        with open(sys.argv[1]) as fh:
+            print(json.dumps(render(json.load(fh), sys.argv[2])))
+    except ValueError as err:
+        print(str(err), file=sys.stderr)
+        sys.exit(2)
