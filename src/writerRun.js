@@ -13,6 +13,7 @@ const { askStructured } = require("./lib/intelligenceReply");
 const { loadSaved, mergeEvidence } = require("./lib/savedEvidence");
 
 const CAP = 2.0;
+const PART_SHA256 = ["ee47bb4faa60eb7ac4d25123b96804822d3bb39807e79ab0807a87bb916201e5", "8d932cdb21cd6b87b11a4bf51b75673fcdd2b148176acdb5eaf2c27d0ce6bec6", "f1b571c1ef7de5891431fe34bbbd4d5db78fae5b16e37a5abcf59388a99b6bf8", "e393be9417e3aeb4df9a3351e2e4edd0dc8c6f6cec95d8a833bb59f38158a8f5", "ccfe154e8ee0492c84b1668efb7c6237656e13a39895096daa5b10644bb63816"];
 const IN = 3 / 1e6, OUT = 15 / 1e6;
 const dir = path.join(os.tmpdir(), "writer21");
 const usage = [];
@@ -155,12 +156,19 @@ module.exports = (app, express) => {
   // The unguessable first path segment is the only way in; its hash alone is committed.
   const gate = (req, res, next) => (allowed(req.params.k) ? next() : res.status(404).send("not found"));
   app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer test</title><form method="post" action="run"><label>Input <textarea name="input" rows="30" cols="120"></textarea></label><br><button>Run</button></form>'));
+  // The input arrives in parts. Each is accepted only if it is byte for byte the prepared one,
+  // and the run starts once, when all of them are in.
+  const parts = [];
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "400kb" }), (req, res) => {
-    // One run only, so a second post cannot spend again.
     if (input) return res.send("already started");
-    try { input = JSON.parse(req.body.input); } catch (err) { input = null; return res.status(400).send(`bad input: ${err.message}`); }
-    run();
-    res.send("started");
+    let part;
+    try { part = JSON.parse(req.body.input); } catch (err) { return res.status(400).send(`bad input: ${err.message}`); }
+    const at = PART_SHA256.indexOf(crypto.createHash("sha256").update(JSON.stringify(part)).digest("hex"));
+    if (at < 0) return res.send("rejected: does not match any prepared part");
+    parts[at] = part;
+    const have = parts.filter(Boolean).length;
+    if (have === PART_SHA256.length) { input = { base: parts[0].base, properties: parts.slice(1) }; run(); }
+    res.send(`accepted part ${at}; ${have} of ${PART_SHA256.length}${input ? "; started" : ""}`);
   });
   app.get("/:k/report", gate, (req, res) => res.type("text/plain").send(summary()));
   app.get("/:k/export", gate, (req, res) => {
