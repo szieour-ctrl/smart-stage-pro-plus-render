@@ -11,7 +11,7 @@ const REVISIONS = 2;
 const untag = (t) => String(t || "").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
 const ABBREVIATIONS = { dr: "Drive", st: "Street", n: "North", s: "South", ct: "Court", ave: "Avenue" };
 
-// Words as a voice says them: "4533" is four, "floor-to-ceiling" is three.
+// Words as a voice says them: "1234" is four, "floor-to-ceiling" is three.
 function spokenWords(text) {
   return untag(text).split(/[\s\-—–]+/).filter((w) => /[A-Za-z0-9]/.test(w)).reduce((n, w) => {
     const digits = w.replace(/[^0-9]/g, "");
@@ -111,7 +111,7 @@ Ask the subscriber something only when the answer would change what is factually
 Return items: one object {"proposition": "one sentence", "marketable": ["strengths"], "say": ["what deserves narration"], "show": ["what the visuals carry without words"], "hook": "a short opening line specific to this property, within the first scene's maximum", "scenes": [{"id": id, "idea": "one idea, or empty for intentional silence"}], "questions": [{"question": "...", "affects": "factual accuracy" or "marketing direction", "changes": "what would change"}]}.`;
 
 const WRITER = `You write narration for a real estate video whose pictures and camera moves are already choreographed. Tell one story about one property, built on the proposition; do not describe the photographs.
-Each scene has a hard maximum number of spoken words ("4533" counts as four, "floor-to-ceiling" as three, a [pause] as one). Much shorter is good. Scenes listed as intentionally silent get "". Every other scene gets a line.
+Each scene has a hard maximum number of spoken words ("1234" counts as four, "floor-to-ceiling" as three, a [pause] as one). Much shorter is good. Scenes listed as intentionally silent get "". Every other scene gets a line.
 Scene 1 is the hook: specific to this property and carrying the proposition. Never open with "Some homes", "Welcome to" or "Imagine". For scene 1 also give "alternates": two shorter versions, each still carrying the whole proposition.
 The address scene is filled in by the system: return "" for it.
 The last scene is one call to action and nothing else.
