@@ -64,4 +64,4 @@ async function recordLines({ lines, voiceId, apiKey, workDir, probe, request = e
   return out;
 }
 
-module.exports = { recordLines, cueSeconds };
+module.exports = { recordLines, cueSeconds, elevenLabs };

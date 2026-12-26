@@ -8,14 +8,20 @@ const crypto = require("crypto");
 const https = require("https");
 const { execFileSync } = require("child_process");
 const { S3Client, GetObjectCommand, PutObjectCommand } = require("@aws-sdk/client-s3");
+const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
+// The stock prep step copies the start frame to a PUBLIC prefix. The frame here is already a sized
+// 16:9 JPEG behind an expiring signed link, so it is passed through (patched before klingMotion loads).
+require("./lib/imagePrep").prepareImageForMotionAPI = async (url) => url;
 const { draft, produce } = require("./lib/cinematicProduction");
 const { generateKlingClip } = require("./lib/klingMotion");
+const { elevenLabs } = require("./lib/cinematicVoice");
 
 const dir = path.join(os.tmpdir(), "stage2");
 const stateFile = path.join(dir, "state.json");
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
 const bucket = process.env.S3_BUCKET_NAME;
-const prefix = `smart-stage-scratch/stage2/${crypto.randomUUID()}`;
+const prefix = `stage2-private/${crypto.randomUUID()}`; // not a public prefix; checked before any paid call
+const LINK_SECONDS = 7 * 24 * 3600;
 
 const load = () => (fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile)) : null);
 const save = (state) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(state)); };
@@ -26,10 +32,33 @@ async function fromS3(key, file) {
   fs.writeFileSync(file, Buffer.from(await out.Body.transformToByteArray()));
   return file;
 }
+// Writes only NEW objects under this run's own prefix; never overwrites or deletes anything.
 async function toS3(file, name, type) {
-  const key = `${prefix}/${name}`;
-  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: fs.readFileSync(file), ContentType: type }));
-  return `https://${bucket}.s3.${process.env.S3_REGION}.amazonaws.com/${key}`;
+  const Key = `${prefix}/${name}`;
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key, Body: fs.readFileSync(file), ContentType: type, IfNoneMatch: "*" }));
+  return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key }), { expiresIn: LINK_SECONDS });
+}
+const httpStatus = (url) => new Promise((resolve, reject) => {
+  https.get(url, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+});
+async function provePrivate() {
+  const probe = path.join(dir, "probe.txt");
+  fs.writeFileSync(probe, "stage2 privacy probe");
+  const signed = await toS3(probe, `probe-${Date.now()}.txt`, "text/plain");
+  const result = { unsigned: await httpStatus(signed.split("?")[0]), signed: await httpStatus(signed) };
+  if (result.unsigned !== 403 || result.signed !== 200) throw new Error(`test storage is not private: ${JSON.stringify(result)}`);
+  return result;
+}
+// Each paid generation can start once in this sandbox.
+const once = (name) => fs.writeFileSync(path.join(dir, `${name}.lock`), "", { flag: "wx" });
+// A repeated render reuses the recordings instead of paying for them again.
+async function cachedVoice(args) {
+  const file = path.join(dir, `voice_${crypto.createHash("sha256").update(args.text).digest("hex")}.json`);
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file));
+  once(path.basename(file));
+  const answer = await elevenLabs(args);
+  fs.writeFileSync(file, JSON.stringify(answer));
+  return answer;
 }
 const fetchFile = (url, file) => new Promise((resolve, reject) => {
   https.get(url, (res) => {
@@ -51,6 +80,8 @@ cv2.imwrite(sys.argv[2], a)
 
 async function runDraft(manifest) {
   const state = { phase: "drafting", manifest, times: {}, usage: [] };
+  save(state);
+  state.privacy = await provePrivate();
   save(state);
   const photos = [];
   for (const p of manifest.photos) {
@@ -75,6 +106,7 @@ async function runDraft(manifest) {
   const start = path.join(dir, "kling_start.jpg");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", wanted.image, "-vf", "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=1920:1080", "-q:v", "2", start]);
   const imageUrl = await toS3(start, "kling_start.jpg", "image/jpeg");
+  once("kling");
   const clip = await timed(state.times, "kling_clip", () => generateKlingClip({ imageUrl, customPrompt: wanted.prompt, singleReferenceShortClip: true, roomType: "open plan" }, dir));
   state.clipPath = clip;
   state.clipInfo = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height,r_frame_rate:format=duration", "-of", "json", clip]).toString();
@@ -95,7 +127,7 @@ async function runProduce(accept) {
   const music = await fetchFile(state.manifest.musicUrl, path.join(dir, "music.mp3"));
   const out = await timed(state.times, "voice_and_render", () => produce({
     draft: d, lines: d.lines, clips: accept ? { [id]: state.clipPath } : {}, rejected: accept ? [] : [id],
-    musicPath: music, voiceId: state.manifest.voiceId, elevenLabsKey: process.env.ELEVENLABS_API_KEY, workDir: dir,
+    musicPath: music, voiceId: state.manifest.voiceId, elevenLabsKey: process.env.ELEVENLABS_API_KEY, workDir: dir, voiceRequest: cachedVoice,
   }));
   state.times.voice = out.narration.length;
   state.video = {
@@ -119,13 +151,15 @@ module.exports = function mount(app) {
   const allowed = (req) => crypto.createHash("sha256").update(String(req.query.token || "")).digest("hex") === TOKEN_SHA256;
   const route = (url, handler) => app.get(url, (req, res) => (allowed(req) ? handler(req, res) : res.status(404).end()));
   route("/stage2/draft", (req, res) => {
-    if (load()) return res.json({ already: load().phase }); // one paid draft per sandbox
+    const prior = load();
+    if (prior && !(prior.phase === "failed" && !fs.existsSync(path.join(dir, "kling.lock")))) return res.json({ already: prior.phase });
     const manifest = JSON.parse(Buffer.from(String(req.query.m), "base64url"));
     runDraft(manifest).catch(fail);
     res.json({ started: "draft" });
   });
   route("/stage2/produce", (req, res) => {
-    if (load()?.phase !== "awaiting clip review") return res.json({ refused: load()?.phase || "no draft" });
+    const now = load();
+    if (!(now?.phase === "awaiting clip review" || (now?.phase === "failed" && now?.failedAt === "producing"))) return res.json({ refused: load()?.phase || "no draft" });
     runProduce(req.query.accept === "1").catch(fail);
     res.json({ started: "produce" });
   });
@@ -133,7 +167,7 @@ module.exports = function mount(app) {
     const s = load() || { phase: "idle" };
     const d = s.draft;
     res.json({
-      phase: s.phase, error: s.error, failedAt: s.failedAt, times: s.times, usage: s.usage, clipInfo: s.clipInfo && JSON.parse(s.clipInfo),
+      phase: s.phase, privacy: s.privacy, removedVariables: app.locals.removed, error: s.error, failedAt: s.failedAt, times: s.times, usage: s.usage, clipInfo: s.clipInfo && JSON.parse(s.clipInfo),
       clipUrl: s.clipUrl, sheetUrl: s.sheetUrl, lines: d?.lines, prompt: d?.aiClips?.[0]?.prompt,
       plan: d?.plan.scenes.map((x, i) => ({ id: d.ids[i], style: x.style, seconds: x.seconds })), video: s.video,
       keys: ["ANTHROPIC_API_KEY", "FAL_KEY", "ELEVENLABS_API_KEY", "S3_ACCESS_KEY_ID"].filter((k) => !process.env[k]).map((k) => "missing " + k),
