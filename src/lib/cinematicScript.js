@@ -7,7 +7,7 @@ const WORDS_PER_MINUTE = 130; // the pace narrationGen.js budgets for
 const INSTRUCTIONS = `You write the narration for a real estate video. The pictures and camera moves are already choreographed; your words complement them.
 Write one cohesive narrative about one property from the whole sequence given, not a separate description of each photo: connect the rooms, vary how lines open and what angle they take (how a space is used, flow from the last room, light, a detail), and never reuse a stock phrase. The viewer can already see the room, so add more than a description of it.
 Use only the listed features, what the camera sees, the property information and the Scene Details. Never invent a property fact, improvement, renovation, material, age, size or view.
-Scene Details are the subscriber's own selling points for that scene. Work them into that scene's line and keep their meaning; do not stretch them.
+Scene Details are the subscriber's own selling points for that scene. Work them into that scene's line and keep their meaning; do not stretch them or add intensifiers ("remodeled" never becomes "completely remodeled").
 Leave room to breathe: the word count is a maximum. A scene whose picture speaks for itself may have "line": "". Never leave more than two silent scenes in a row, and never leave a scene with Scene Details silent.
 Never write the street address, city or state.
 Each spoken line has a "cue": a short phrase copied exactly from that line which names the scene's first feature, so the camera can arrive on it as it is said. Name that feature in the first half of the line.
