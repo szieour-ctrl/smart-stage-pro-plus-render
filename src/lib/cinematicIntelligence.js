@@ -31,7 +31,7 @@ async function marketingBrief({ scenes, propertyInfo, direction, apiKey, ask = a
     direction ? `Marketing direction from the subscriber: ${direction}` : "The subscriber gave no marketing direction.",
     ...scenes.map(sceneText),
   ].join("\n\n");
-  const [brief] = await ask({ system: INTELLIGENCE, content: [{ type: "text", text }], apiKey, maxTokens: 2000, onUsage });
+  const [brief] = await ask({ system: INTELLIGENCE, content: [{ type: "text", text }], apiKey, maxTokens: 4000, onUsage });
   if (!brief || !brief.proposition) throw new Error("no marketing brief returned");
   return brief;
 }
