@@ -632,6 +632,15 @@ async function applyContinuationMotion(klingClipPath, frame, workDir) {
 
 // ── KLING GENERATION ──────────────────────────────────────────────────
 
+// Seconds to ask Kling for. The choreographed engine's single-reference AI Motion
+// clip is 3 s and stays 3 s. Anything with an end frame (AI Transformations,
+// known pairs) and every existing caller keeps the 5 s minimum.
+function klingClipSeconds(frame) {
+  if (frame.singleReferenceShortClip === true && !frame.endImageUrl
+    && !REQUIRES_TWO_IMAGE_CROP.has(frame.klingMotionPreset)) return 3;
+  return Math.min(15, Math.max(5, Math.round(frame.durationSeconds || 5)));
+}
+
 async function generateKlingClip(frame, workDir) {
   ensureConfigured();
   enforceScopeRules(frame);
@@ -648,7 +657,7 @@ async function generateKlingClip(frame, workDir) {
   // bite in practice — but the clamp itself needs to be correct
   // regardless of what currently happens to avoid it.
   const rawDuration = frame.durationSeconds || 5;
-  const roundedDuration = Math.min(15, Math.max(5, Math.round(rawDuration)));
+  const roundedDuration = klingClipSeconds(frame);
   const duration = String(roundedDuration);
 
   // NEW (Sep 10, 2026) — two-image crop workflow, ported from
@@ -856,6 +865,7 @@ async function generateKlingRevealContinuation(frame, endMotion, workDir, jobId)
 }
 
 module.exports = {
+  klingClipSeconds,
   applyKlingMotion,
   generateKlingClip,
   generateKlingRevealContinuation,

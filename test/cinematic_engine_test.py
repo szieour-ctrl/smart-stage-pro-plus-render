@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "lib", "cinematic"))
 import engine as E  # noqa: E402
+import planner as P  # noqa: E402
 import render as R  # noqa: E402
 import styles as S  # noqa: E402
 from label import Label  # noqa: E402
@@ -86,6 +87,38 @@ class EngineTest(unittest.TestCase):
         self.assertGreater(int(out.max()), 240)  # white text
         self.assertLess(xs.max(), 700)
         self.assertGreater(ys.min(), 800)
+
+    def item(self, **extra):
+        item = {"image": self.after, "original": self.before, "pair_verified": True, "disclosure": "enhanced"}
+        item.update(extra)
+        return item
+
+    def test_planner_reveals_once_per_verified_room_and_varies_styles(self):
+        scenes = P.plan([self.item(room="kitchen"), self.item(room="kitchen"), self.item(pair_verified=False),
+                         self.item(reveal=False)] + [self.item() for _ in range(10)])["scenes"]
+        self.assertEqual([bool(s["original"]) for s in scenes[:4]], [True, False, False, False])
+        self.assertTrue(all(s["original"] and s["style"] != "four_move" for s in scenes[4:]))
+        self.assertTrue(all(a["style"] != b["style"] for a, b in zip(scenes, scenes[1:])))
+        for scene in scenes:
+            R.check(scene)
+
+    def test_planner_follows_narration_and_overrides(self):
+        scenes = P.plan([self.item(narration_seconds=9.0), self.item(narration_seconds=1.0, style="bloom")])["scenes"]
+        self.assertEqual(scenes[0]["seconds"], 9.6)
+        self.assertEqual(scenes[1]["seconds"], S.minimum_seconds("bloom", False))
+        with self.assertRaises(ValueError):
+            P.plan([self.item(original=None, style="half_half")])
+        with self.assertRaises(ValueError):
+            P.plan([self.item()] * 31)
+
+    def test_rejected_clip_becomes_camera_moves(self):
+        first = P.plan([self.item(ai=True, clip=self.clip), self.item()])
+        second = P.reject_clip(first, 0)
+        self.assertEqual((second["scenes"][0]["style"], second["scenes"][0]["clip"]), ("kb_zoom", None))
+        self.assertEqual(second["scenes"][0]["original"], self.before)
+        self.assertEqual(second["scenes"][1], first["scenes"][1])
+        R.check(second["scenes"][0])
+        self.assertEqual(first["scenes"][0]["style"], "ai_zoom")
 
     def test_renders_a_video(self):
         out = os.path.join(self.dir, "out.mp4")
