@@ -147,13 +147,30 @@ function fail(err) {
   save({ ...state, phase: "failed", failedAt: state.phase, error: String(err.message || err) });
 }
 
+// Ids arrive with the request; everything else about the test is fixed here.
+function buildManifest({ l, k, o }) {
+  const uuid = /^[0-9a-f-]{36}$/;
+  const finals = String(k).split(","), originals = String(o).split(",");
+  if (!uuid.test(l) || finals.length !== 6 || originals.length !== 5 || ![...finals, ...originals].every((x) => uuid.test(x))) throw new Error("bad ids");
+  const key = (folder, id) => `smart-stage-${folder}/${l}/${id}.jpg`;
+  // Illustrative Scene Details: test facts only, not claims about any property.
+  const details = { kitchen: "Kitchen remodeled in 2025.", suite: "Primary bedroom freshly painted with new hardwood floors." };
+  const photos = ["front", "kitchen", "openplan", "suite", "bath", "balcony"].map((id, i) => (i === 0
+    ? { id, key: key("originals", finals[0]), disclosure: "none" }
+    : { id, key: key("finals", finals[i]), originalKey: key("originals", originals[i - 1]), disclosure: "enhanced", clean: true, details: details[id], ai: id === "openplan" ? true : undefined }));
+  return {
+    address: "1515 Demo St, Rocklin, CA", voiceId: "32k6j8e9sZJuuBXxDcVP",
+    musicUrl: `https://${bucket}.s3.${process.env.S3_REGION}.amazonaws.com/smart-stage-music/default-ambient.mp3`, photos,
+  };
+}
+
 module.exports = function mount(app) {
   const allowed = (req) => crypto.createHash("sha256").update(String(req.query.token || "")).digest("hex") === TOKEN_SHA256;
   const route = (url, handler) => app.get(url, (req, res) => (allowed(req) ? handler(req, res) : res.status(404).end()));
   route("/stage2/draft", (req, res) => {
     const prior = load();
     if (prior && !(prior.phase === "failed" && !fs.existsSync(path.join(dir, "kling.lock")))) return res.json({ already: prior.phase });
-    const manifest = JSON.parse(Buffer.from(String(req.query.m), "base64url"));
+    const manifest = buildManifest(req.query);
     runDraft(manifest).catch(fail);
     res.json({ started: "draft" });
   });
@@ -162,6 +179,12 @@ module.exports = function mount(app) {
     if (!(now?.phase === "awaiting clip review" || (now?.phase === "failed" && now?.failedAt === "producing"))) return res.json({ refused: load()?.phase || "no draft" });
     runProduce(req.query.accept === "1").catch(fail);
     res.json({ started: "produce" });
+  });
+  // Short address for reviewing an output without copying its signed link.
+  route("/stage2/view", (req, res) => {
+    const s = load();
+    const url = { sheet: s?.sheetUrl, clip: s?.clipUrl, video: s?.video?.url }[req.query.what];
+    return url ? res.redirect(url) : res.status(404).end();
   });
   route("/stage2/status", (req, res) => {
     const s = load() || { phase: "idle" };
