@@ -1,7 +1,7 @@
 """Disclosure label, composited on the finished frame after all motion, wipes, blur and shutters.
 
 Approved artwork (white Cormorant italic), no oval or panel, shadow cut from the letters themselves
-(ADV-002 overlay "option E"). 16:9 geometry matches today's production video badge (badgeAssets.js).
+(ADV-002 overlay "option E"). 16:9 width is 22.5% of the frame; the position matches today's production video badge.
 """
 import os
 import cv2
@@ -12,7 +12,7 @@ FILES = {
     "enhanced": "digitally_enhanced.png",
     "enhanced_recomposed": "digitally_enhanced_ai_recomposed.png",
 }
-WIDTH_FRAC, LEFT_FRAC, BOTTOM_FRAC = 0.30, 0.02, 0.04
+WIDTH_FRAC, LEFT_FRAC, BOTTOM_FRAC = 0.225, 0.02, 0.04
 SHADOW_STRENGTH, SHADOW_BLUR = 0.85, 0.03
 
 

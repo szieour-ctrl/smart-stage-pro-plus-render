@@ -102,6 +102,60 @@ class EngineTest(unittest.TestCase):
         for scene in scenes:
             R.check(scene)
 
+    def test_planner_choreographs_a_whole_property(self):
+        items = [self.item(original=None, ai_score=9 if i in (2, 3, 7, 12) else 2) for i in range(20)]
+        scenes = P.plan(items, ai_limit=3)["scenes"]
+        ai = [i for i, s in enumerate(scenes) if s["style"] == "ai_zoom"]
+        self.assertEqual(ai, [2, 7, 12])  # strongest photos, never side by side
+        names = [s["style"] for s in scenes]
+        for i, name in enumerate(names):
+            if name != "ai_zoom":
+                self.assertNotIn(name, names[max(0, i - 2):i])
+        self.assertGreaterEqual(len(set(names)), 6)
+        self.assertEqual({s["direction"] for s in scenes}, {1, -1})
+
+    def test_long_lines_add_moves_and_the_camera_arrives_on_cue(self):
+        for style in S.STYLES:
+            _, segs, _ = S.build(style, True, [(0.4, 0.5, 1.8), (0.7, 0.5, 1.8)])
+            if style == "bloom":  # starts on the feature
+                continue
+            available = sum(s[0] for s in segs) + 4
+            longer = S.extend(segs, available, (0.7, 0.5, 1.8))
+            self.assertGreater(len(longer), len(segs), style)
+            window = S.cue_window(S.FULL, longer, (0.4, 0.5, 1.8))
+            out = S.timed(longer, available, (window, 4.0))
+            self.assertAlmostEqual(sum(s[0] for s in out), available, places=6)
+            self.assertTrue(all(s[0] > 0 for s in out), style)
+        for seconds in (7.0, 12.0):
+            for pair in (True, False):
+                scene = self.scene("ai_zoom", pair, seconds=seconds, cue_seconds=6.0)
+                self.assertEqual(len(list(R.scene_frames(scene, 10, 320, 180))), round(seconds * 10))
+
+    def test_camera_stays_on_the_named_feature(self):
+        a, b = (0.4, 0.5, 1.6), (0.6, 0.5, 1.6)
+        for style in S.STYLES:
+            for said in (1.0, 3.5, 6.0):
+                start, segs, _ = S.build(style, True, [a, b])
+                seconds = max(S.seconds_for_cue(style, said), S.minimum_seconds(style, False), 6.0)
+                available = seconds - S.SHUTTER_SECONDS
+                segs = S.extend(segs, available, b)
+                window = S.cue_window(start, segs, a)
+                out = S.timed(segs, available, (window, said))
+                self.assertAlmostEqual(sum(s[0] for s in out), available, places=6)
+                leaves = sum(s[0] for s in out[:window[1] + 1])
+                self.assertGreaterEqual(leaves, min(said + S.HOLD / 2, available) - 1e-6, (style, said))
+
+    def test_label_size_and_presence(self):
+        frame = np.full((1080, 1920, 3), 90, np.uint8)
+        out = Label("enhanced", 1920, 1080)(frame.copy())
+        xs = np.nonzero(np.any(np.abs(out.astype(int) - frame.astype(int)) > 60, axis=2))[1]
+        self.assertTrue(0.18 * 1920 < xs.max() - xs.min() <= 0.225 * 1920)
+        # on from the first frame in which any enhanced pixel shows, and never off again
+        frames = list(R.scene_frames(self.scene("wipe_zoom", seconds=5.0), 30, 320, 180))
+        first = [e for _, e in frames].index(True)
+        self.assertEqual(sum(e for _, e in frames), len(frames) - first)
+        self.assertLess(first / 30, 1.0)
+
     def test_planner_follows_narration_and_overrides(self):
         scenes = P.plan([self.item(narration_seconds=9.0), self.item(narration_seconds=1.0, style="bloom")])["scenes"]
         self.assertEqual(scenes[0]["seconds"], 9.6)

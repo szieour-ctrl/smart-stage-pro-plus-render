@@ -21,7 +21,6 @@ import styles as S  # noqa: E402
 from label import FILES, Label  # noqa: E402
 
 OPEN_FRAMES = 5
-LABEL_AT = 0.2  # the label comes on a fifth of the way through a wipe, as in the approved samples
 HANDOVER_SECONDS = 0.47
 
 
@@ -103,26 +102,41 @@ def scene_frames(scene, fps, ow, oh):
     start, segments, wipe = S.build(style, pair, features, scene.get("direction", 1), light)
     wipes = E.Wipes(ow, oh, light)
 
-    lead = 0.0  # seconds before the camera segments begin
+    lead, pre = 0.0, 0.0  # seconds before the camera segments begin; camera move ahead of the AI clip
+    cue = scene.get("cue_seconds")
     if clip:
         lead = S.AI_SECONDS + (wipe[1] + wipe[2] if wipe else 0.0)
+        extra = seconds - max(S.STYLES[style][0], lead + sum(x[0] for x in segments) + S.SHUTTER_SECONDS)
+        ramp = segments[0][0]  # the move from the clip onto the feature
+        wanted = extra * 0.5 if cue is None else cue - lead - ramp
+        if extra > 0.5:
+            pre = min(max(wanted, 0.0), extra)
+        if pre < 0.5:
+            pre = 0.0
+        lead += pre
     camera_seconds = seconds - lead - S.SHUTTER_SECONDS
+    segments = S.extend(segments, camera_seconds, features[1])
+    at = None if cue is None or clip else (S.cue_window(start, segments, features[0]), cue)
     keys, t = [(0.0, start, "linear")], 0.0
-    for length, cam, ease in S.timed(segments, camera_seconds):
+    for length, cam, ease in S.timed(segments, camera_seconds, at):
         t += length
         keys.append((t, cam, ease))
+    opening = [(0.0, (0.5 - 0.06 * scene.get("direction", 1), 0.5, 1.12), "linear"), (pre, S.FULL, "smooth")]
 
     for i in range(int(round(seconds * fps))):
         now = i / fps
+        if clip and now < pre:  # open on the room before the AI clip begins
+            yield E.moving(before if wipe else after, opening, now, fps, ow, oh), not wipe
+            continue
         if clip and now < lead:
             wipe_len = wipe[2] if wipe else 0.0
             wipe_start = wipe[1] if wipe else 0.0
-            u = 1.0 if not wipe else E.clamp01((now - wipe_start) / wipe_len)
+            u = 1.0 if not wipe else E.clamp01((now - pre - wipe_start) / wipe_len)
             if u <= 0:
                 yield E.view(before, S.FULL, ow, oh), False
             elif u < 1:
                 mask = wipes.mask(wipe[0], E.EASE["smooth"](u))
-                yield E.wipe(E.view(before, S.FULL, ow, oh), clip.at(0), mask), u > LABEL_AT
+                yield E.wipe(E.view(before, S.FULL, ow, oh), clip.at(0), mask), bool(mask.any())
             else:
                 yield clip.at(now - (lead - S.AI_SECONDS)), True
             continue
@@ -151,7 +165,7 @@ def scene_frames(scene, fps, ow, oh):
         else:
             mask = wipes.mask(kind, u)
             frame = E.wipe(E.moving(before, keys, local, fps, ow, oh), E.moving(after, keys, local, fps, ow, oh), mask)
-            yield frame, u > LABEL_AT
+            yield frame, bool(mask.any())
 
 
 def render(plan, out):
