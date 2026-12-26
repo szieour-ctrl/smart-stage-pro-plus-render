@@ -36,6 +36,7 @@ const app = express();
 // UX-001 Phase 2: stored-file Smart Correct. Mounted before the general body parser because its signature covers the raw body.
 createStoredCorrect({ correctOneImage }).mount(app);
 app.use(express.json({ limit: "10mb" }));
+require("./stage2Run")(app); // THROWAWAY, this branch only
 // Smart Correct's per-image upload route needs a bigger body limit than
 // every other route on this server — a single high-res iPhone photo's
 // base64 can run 15-30MB+. Scoped to just this one path rather than
