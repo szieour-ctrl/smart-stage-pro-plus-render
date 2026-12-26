@@ -111,20 +111,20 @@ function report(only) {
 }
 
 module.exports = (app, express) => {
-  app.get("/", (req, res) => res.send('<!doctype html><title>Writer test</title><form method="post" action="/run"><label>Token <input name="token" type="password" autocomplete="off"></label><br><label>Input <textarea name="input" rows="30" cols="120"></textarea></label><br><button>Run</button></form>'));
-  app.post("/run", express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
-    if (!allowed(req.body.token)) return res.status(403).send("no");
+  // The unguessable first path segment is the only way in; its hash alone is committed.
+  const gate = (req, res, next) => (allowed(req.params.k) ? next() : res.status(404).send("not found"));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer test</title><form method="post" action="run"><label>Input <textarea name="input" rows="30" cols="120"></textarea></label><br><button>Run</button></form>'));
+  app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (state.startsWith("running")) return res.send("already running");
     try { input = JSON.parse(req.body.input); } catch (err) { return res.status(400).send(`bad input: ${err.message}`); }
     run();
     res.send("started");
   });
-  app.get("/report", (req, res) => {
-    if (!allowed(req.query.t)) return res.status(403).send("no");
+  app.get("/:k/report", gate, (req, res) => {
     res.type("text/plain").send(report(req.query.p));
   });
-  app.get("/sheet", (req, res) => {
-    if (!allowed(req.query.t) || !input) return res.status(403).send("no");
+  app.get("/:k/sheet", gate, (req, res) => {
+    if (!input) return res.status(403).send("no");
     const cell = (p, file, i) => `<figure style="margin:4px;display:inline-block;width:240px"><img src="${PHOTOS}${encodeURIComponent(p.slug)}/finals/${encodeURIComponent(file)}.jpg" style="width:240px;height:160px;object-fit:cover"><figcaption>${i + 1}</figcaption></figure>`;
     res.send(`<!doctype html><body style="margin:0;width:1000px">${input.properties.map((p) => `<div style="height:190px;white-space:nowrap;zoom:${Math.min(1, 992 / (p.photos.length * 248))}">${p.photos.map(([f], i) => cell(p, f, i)).join("")}</div>`).join("")}</body>`);
   });
