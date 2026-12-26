@@ -51,6 +51,7 @@
 // Falls back to Ken Burns (motionPresets.js) on any failure — AI motion
 // is a premium enhancement, not a dependency the pipeline requires.
 
+const { AI_MOTION_PROMPTS } = require("./cinematicVision");
 const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
@@ -230,6 +231,11 @@ function enforceScopeRules(frame) {
   const isAllowedSingleImageInteriorPreset =
     !!frame.klingMotionPreset &&
     SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS.has(frame.klingMotionPreset);
+
+  // The single-reference 3 s workflow runs only the six approved movement-only prompts, verbatim.
+  const isApprovedShortClip = frame.singleReferenceShortClip === true && !hasKnownPair
+    && Object.values(AI_MOTION_PROMPTS).includes(frame.customPrompt);
+  if (isApprovedShortClip) return;
 
   if (hasKnownPair || isExterior || isAllowedSingleImageInteriorPreset) {
     if (

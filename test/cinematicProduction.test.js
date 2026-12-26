@@ -61,3 +61,29 @@ test("draft then produce: narration sets the length and a rejected clip needs no
   assert.match(probe, /video[\s\S]*audio/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("Scene Details stay with their scene when reordered and reach the one script call in order", async () => {
+  const seen = [];
+  const ask = async ({ system, content }) => {
+    seen.push({ system, text: content.map((c) => c.text || "").join("") });
+    return [];
+  };
+  const scenes = [
+    { id: "bed", features: [], seconds: 7, details: "Freshly painted" },
+    { id: "kitchen", features: [], seconds: 7, details: "Remodeled in 2025", summary: "island in front" },
+  ];
+  for (const order of [scenes, [...scenes].reverse()]) await writeScript({ scenes: order, propertyInfo: "Single story", ask });
+  assert.match(seen[0].text, /Property information: Single story[\s\S]*Scene id: bed[\s\S]*Freshly painted[\s\S]*Scene id: kitchen[\s\S]*Remodeled in 2025/);
+  assert.match(seen[1].text, /Scene id: kitchen[^\n]*\n[^\n]*\n[^\n]*island in front\nScene Details from the subscriber: Remodeled in 2025[\s\S]*Scene id: bed[\s\S]*Freshly painted/);
+  assert.match(seen[0].system, /one cohesive narrative/);
+});
+
+test("only the approved movement prompts may use the 3 second single-reference clip", () => {
+  const { enforceScopeRules, buildPrompt, klingClipSeconds } = require("../src/lib/klingMotion");
+  const { AI_MOTION_PROMPTS } = require("../src/lib/cinematicVision");
+  const frame = { singleReferenceShortClip: true, roomType: "living room", customPrompt: AI_MOTION_PROMPTS.push_center };
+  enforceScopeRules(frame);
+  assert.strictEqual(buildPrompt(frame), AI_MOTION_PROMPTS.push_center);
+  assert.strictEqual(klingClipSeconds(frame), 3);
+  assert.throws(() => enforceScopeRules({ ...frame, customPrompt: "add furniture" }));
+});

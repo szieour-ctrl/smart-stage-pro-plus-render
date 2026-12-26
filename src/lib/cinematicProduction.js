@@ -8,6 +8,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { identifyFeatures, AI_MOTION_PROMPTS } = require("./cinematicVision");
 const { writeScript, withAddress } = require("./cinematicScript");
+const { askClaude } = require("./cinematicClaude");
 const { recordLines } = require("./cinematicVoice");
 const { renderCinematicPlan } = require("./cinematicRender");
 
@@ -28,9 +29,10 @@ async function runPlanner(request, workDir, name) {
 
 const probeSeconds = async (file) => Number(await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]));
 
-// photos: [{ id, image, original, pairVerified, disclosure, room, ai, style, reveal }] already in order.
-async function draft({ photos, roomDetails, address, aiLimit = 0, workDir, anthropicKey, ask }) {
-  const seen = await identifyFeatures({ photos, apiKey: anthropicKey, ask });
+// photos: [{ id, image, original, pairVerified, disclosure, room, ai, style, reveal, details }] already in order.
+// details (the subscriber's Scene Details) lives on the photo, so reordering carries it along.
+async function draft({ photos, propertyInfo, address, aiLimit = 0, workDir, anthropicKey, ask, onUsage }) {
+  const seen = await identifyFeatures({ photos, apiKey: anthropicKey, ask: ask || ((a) => askClaude({ ...a, onUsage })) });
   const items = photos.map((p, i) => ({
     image: p.image,
     original: p.original || null,
@@ -48,10 +50,11 @@ async function draft({ photos, roomDetails, address, aiLimit = 0, workDir, anthr
   // Freeze the AI decision so recording the voice cannot move it to another scene.
   plan.scenes.forEach((s, i) => { items[i].ai = s.style === "ai_zoom"; });
   const lines = await writeScript({
-    scenes: photos.map((p, i) => ({ id: p.id, room: items[i].room, features: seen[i].features, seconds: plan.scenes[i].seconds })),
-    roomDetails,
+    scenes: photos.map((p, i) => ({ id: p.id, room: items[i].room, features: seen[i].features, summary: seen[i].summary, details: p.details, seconds: plan.scenes[i].seconds })),
+    propertyInfo,
     apiKey: anthropicKey,
     ask,
+    onUsage,
   });
   const aiClips = plan.scenes.flatMap((s, i) => (s.style === "ai_zoom"
     ? [{ id: photos[i].id, image: photos[i].image, prompt: AI_MOTION_PROMPTS[seen[i].aiMotion], singleReferenceShortClip: true }]

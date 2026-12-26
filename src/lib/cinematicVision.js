@@ -15,6 +15,7 @@ const AI_MOTION_PROMPTS = {
 const INSTRUCTIONS = `You are the camera director for a real estate video. For each photo, in the order given, report what the camera should care about.
 Return ONLY a JSON array with one object per photo:
 {"id": the photo id, "space": "interior" or "exterior", "room": short room name (same text for two photos of the same room),
+ "summary": one sentence on the composition: what is in front, what is behind, where the light and lines lead,
  "features": 2 or 3 of the most worthwhile things to look at, most important first, each {"name": plain words, "box": [left, top, width, height] as fractions of the photo},
  "light": [x, y] of the brightest light source or window,
  "ai_score": 0-10, how much real depth a moving AI camera would reveal (open plans, kitchens, exteriors, strong foreground and background score high),
@@ -42,6 +43,7 @@ function cleanAnswer(id, raw = {}) {
     id,
     space: raw.space === "exterior" ? "exterior" : "interior",
     room: String(raw.room || "").trim().toLowerCase() || null,
+    summary: String(raw.summary || "").replace(/\s+/g, " ").trim().slice(0, 300),
     features,
     light: Array.isArray(raw.light) && raw.light.length === 2 && raw.light.every(unit) ? raw.light : null,
     aiScore: Number.isFinite(score) ? Math.min(10, Math.max(0, score)) : 0,
