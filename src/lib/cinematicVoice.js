@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 
 function elevenLabs({ text, voiceId, apiKey }) {
-  const body = JSON.stringify({ text, model_id: "eleven_v3" });
+  const body = JSON.stringify({ text, model_id: "eleven_v4" });
   return new Promise((resolve, reject) => {
     const req = https.request({
       hostname: "api.elevenlabs.io",
@@ -27,25 +27,32 @@ function elevenLabs({ text, voiceId, apiKey }) {
   });
 }
 
+const TAG = /\[[^\]]*\]/g;
+
 // Seconds into the recording at which the cue phrase starts. Without timings, estimated from
-// its place in the line.
+// its place in the line. Audio tags are directions, not speech, so they are skipped.
 function cueSeconds(text, cue, alignment, duration) {
   if (!cue) return null;
+  const wanted = cue.toLowerCase().replace(/\s+/g, "");
   const chars = alignment && alignment.characters;
   const starts = alignment && alignment.character_start_times_seconds;
   if (chars && starts && chars.length === starts.length) {
-    const spoken = chars.join("").toLowerCase();
-    const at = spoken.indexOf(cue.toLowerCase());
-    if (at >= 0) {
-      let seen = 0;
-      for (let i = 0; i < chars.length; i++) {
-        if (seen >= at) return starts[i];
-        seen += chars[i].length;
+    let spoken = "";
+    const times = [];
+    let inTag = false;
+    chars.forEach((c, i) => {
+      if (c === "[") inTag = true;
+      else if (c === "]") inTag = false;
+      else if (!inTag && c.trim()) {
+        for (const unit of c.toLowerCase()) { spoken += unit; times.push(starts[i]); }
       }
-    }
+    });
+    const at = spoken.indexOf(wanted);
+    if (at >= 0) return times[at];
   }
-  const at = text.toLowerCase().indexOf(cue.toLowerCase());
-  return at < 0 ? null : (at / text.length) * duration;
+  const said = text.replace(TAG, "").replace(/\s+/g, "").toLowerCase();
+  const at = said.indexOf(wanted);
+  return at < 0 ? null : (at / said.length) * duration;
 }
 
 async function recordLines({ lines, voiceId, apiKey, workDir, probe, request = elevenLabs }) {

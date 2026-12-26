@@ -11,11 +11,28 @@ Scene Details are the subscriber's own selling points for that scene. Work them 
 Leave room to breathe: the word count is a maximum. A scene whose picture speaks for itself may have "line": "". Never leave more than two silent scenes in a row, and never leave a scene with Scene Details silent.
 Never write the street address, city or state.
 Each spoken line has a "cue": a short phrase copied exactly from that line which names the scene's first feature, so the camera can arrive on it as it is said. Name that feature in the first half of the line.
+The lines are spoken by ElevenLabs v4 and must sound like one person talking, not an article read aloud. Put audio tags in them, using only [conversational] [emphasis] [warm] [thoughtful] [confident] (at most 5 across the whole script) and [pause] (at most 3, only at a natural breath). Never put tags inside words. Tags do not count as words.
+The last scene's object also has "cta": one short closing call to action, a separate sentence from its line.
 Return ONLY a JSON array with one object per scene, in order: [{"id": scene id, "line": "...", "cue": "..."}]`;
 
 const words = (seconds) => Math.max(6, Math.round(((seconds - 0.6) / 60) * WORDS_PER_MINUTE));
 
-const oneLine = (text) => String(text || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+// The tags and cap Agent Marketing uses for ElevenLabs v4.
+const ALLOWED_TAGS = new Set(["conversational", "emphasis", "warm", "thoughtful", "confident", "pause"]);
+const MAX_TAGS = 8;
+const FALLBACK_CTA = "Reach out today to schedule your private showing.";
+
+const oneLine = (text) => String(text || "").replace(/\s+/g, " ").trim();
+const untagged = (text) => oneLine(String(text || "").replace(/\[[^\]]*\]/g, " "));
+
+// Keeps allowed tags up to the cap across the whole script and drops the rest.
+function tagKeeper() {
+  let kept = 0;
+  return (text) => oneLine(String(text || "").replace(/\[([^\]]*)\]/g, (m, name) => {
+    const tag = name.trim().toLowerCase();
+    return ALLOWED_TAGS.has(tag) && ++kept <= MAX_TAGS ? `[${tag}]` : "";
+  }));
+}
 
 // scenes, in playing order: [{ id, room, features: [{name}], summary, seconds, details, current, suggestion }]
 async function writeScript({ scenes, propertyInfo, apiKey, ask = askClaude, onUsage }) {
@@ -31,19 +48,26 @@ async function writeScript({ scenes, propertyInfo, apiKey, ask = askClaude, onUs
   const answers = await ask({ system: INSTRUCTIONS, content, apiKey, maxTokens: 400 + 120 * scenes.length, onUsage });
   // Matched by id, never by position, so a missing line cannot shift the rest onto the wrong rooms.
   const byId = new Map((Array.isArray(answers) ? answers : []).map((a) => [String(a && a.id), a]));
-  return scenes.map((s) => {
+  const keepTags = tagKeeper();
+  return scenes.map((s, i) => {
     const answer = byId.get(String(s.id)) || {};
-    const line = oneLine(answer.line);
-    const cue = oneLine(answer.cue);
-    return { id: s.id, line, cue: cue && line.toLowerCase().includes(cue.toLowerCase()) ? cue : null };
+    const line = keepTags(answer.line);
+    const cue = untagged(answer.cue);
+    const out = { id: s.id, line, cue: cue && untagged(line).toLowerCase().includes(cue.toLowerCase()) ? cue : null };
+    if (i === scenes.length - 1) out.cta = keepTags(answer.cta);
+    return out;
   });
 }
 
-// The address sentence is added by code, street only, to the closing line (as narrationGen.js does).
+// The closing line ends: room text, the address sentence added by code (street only), then the call to action.
 function withAddress(lines, address) {
   const street = String(address || "").split(",")[0].trim();
-  if (!street || !lines.length) return lines;
-  return lines.map((l, i) => (i === lines.length - 1 ? { ...l, line: `${l.line} This is ${street}.`.trim() } : l));
+  if (!lines.length) return lines;
+  return lines.map((l, i) => {
+    if (i !== lines.length - 1) return l;
+    const { cta, ...rest } = l;
+    return { ...rest, line: [l.line, street ? `This is ${street}.` : "", cta || FALLBACK_CTA].filter(Boolean).join(" ") };
+  });
 }
 
 module.exports = { writeScript, withAddress, words };

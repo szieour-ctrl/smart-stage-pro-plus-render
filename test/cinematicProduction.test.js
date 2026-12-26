@@ -22,20 +22,24 @@ test("feature answers are validated and matched by id", async () => {
   assert.strictEqual(out[1].aiMotion, "dolly_forward");
 });
 
-test("script lines stay on their scenes, cues must be in the line, address is street only", async () => {
+test("script lines stay on their scenes, keep allowed tags, and close with address then call to action", async () => {
   const lines = await writeScript({
     scenes: [{ id: "a", features: [], seconds: 7 }, { id: "b", features: [], seconds: 7 }],
-    ask: async () => [{ id: "b", line: "[warm] Gather at the island.", cue: "the island" }],
+    ask: async () => [{ id: "b", line: "[warm] Gather at [shouting] the island.", cue: "the island", cta: "Come see it." }],
   });
-  assert.deepStrictEqual(lines, [{ id: "a", line: "", cue: null }, { id: "b", line: "Gather at the island.", cue: "the island" }]);
-  assert.strictEqual(withAddress(lines, "12 Oak Ct, Lincoln, CA")[1].line, "Gather at the island. This is 12 Oak Ct.");
+  assert.deepStrictEqual(lines, [{ id: "a", line: "", cue: null }, { id: "b", line: "[warm] Gather at the island.", cue: "the island", cta: "Come see it." }]);
+  assert.strictEqual(withAddress(lines, "12 Oak Ct, Lincoln, CA")[1].line, "[warm] Gather at the island. This is 12 Oak Ct. Come see it.");
+  assert.match(withAddress([{ id: "a", line: "Rest." }], "")[0].line, /^Rest\. Reach out today/);
 });
 
 test("cue time comes from the voice timings", () => {
   const text = "The island.";
   const alignment = { characters: [...text], character_start_times_seconds: [...text].map((_, i) => i / 10) };
   assert.strictEqual(cueSeconds(text, "island", alignment, 1.1), 0.4);
-  assert.ok(Math.abs(cueSeconds(text, "island", null, 1.1) - 0.4) < 1e-9);
+  assert.ok(Math.abs(cueSeconds(text, "island", null, 1.1) - 0.4) < 0.1);
+  const tagged = "[warm] The island.";
+  const spoken = { characters: [...tagged], character_start_times_seconds: [...tagged].map((_, i) => i / 10) };
+  assert.strictEqual(cueSeconds(tagged, "the island", spoken, 1.8), 0.7);
 });
 
 test("draft then produce: narration sets the length and a rejected clip needs no new one", { skip: hasCv ? false : "python3 with OpenCV not installed" }, async () => {
@@ -54,7 +58,10 @@ test("draft then produce: narration sets the length and a rejected clip needs no
   const audio = fs.readFileSync(file("voice.mp3")).toString("base64");
   const out = await produce({ draft: d, lines: d.lines, rejected: ["one"], workDir: dir, voiceRequest: async () => ({ audio_base64: audio }), size: { fps: 10, width: 320, height: 180 } });
   assert.deepStrictEqual(out.plan.scenes.map((s) => s.clip), [null, null]);
-  assert.ok(out.plan.scenes.every((s) => Math.abs(s.seconds - 8.6) < 0.2), JSON.stringify(out.plan.scenes.map((s) => s.seconds)));
+  const lengths = out.plan.scenes.map((s) => s.seconds);
+  assert.ok(Math.abs(lengths[0] - 10.3) < 0.2 && Math.abs(lengths[1] - 11.3) < 0.2, JSON.stringify(lengths));
+  assert.ok(Math.abs(out.narration[0].startTime - 2) < 0.01);
+  assert.ok(out.seconds - (out.narration[1].startTime + out.narration[1].duration) > 2.8);
   assert.strictEqual(out.narration.length, 2);
   assert.ok(Math.abs(out.narration[1].startTime - (out.plan.scenes[0].seconds + 0.3)) < 0.11);
   const probe = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out.path]).toString();

@@ -14,7 +14,8 @@ const { renderCinematicPlan } = require("./cinematicRender");
 
 const PLANNER = path.join(__dirname, "cinematic", "planner.py");
 const VOICE_LEAD = 0.3;
-const END_TAIL_SECONDS = 2.2; // mixAudio trims narration 2 s before the end of the video
+const OPENING_HOLD = 2; // picture and music before the first word
+const CLOSING_HOLD = 3; // after the last word; mixAudio trims narration 2 s before the end
 
 const run = (cmd, args) => new Promise((resolve, reject) => {
   execFile(cmd, args, { maxBuffer: 8 * 1024 * 1024, timeout: 15 * 60 * 1000 }, (err, stdout, stderr) =>
@@ -70,12 +71,14 @@ async function produce({ draft: d, lines, clips = {}, rejected = [], musicPath, 
   const recorded = lines
     ? await recordLines({ lines: d.ids.map((id) => lines.find((l) => l.id === id) || { id, line: "" }), voiceId, apiKey: elevenLabsKey, workDir, probe: probeSeconds, ...(voiceRequest ? { request: voiceRequest } : {}) })
     : null;
+  // Extra wait before the first scene's line, on top of the usual lead.
+  const wait = (i) => (i === 0 && recorded && recorded[0].seconds ? OPENING_HOLD - VOICE_LEAD : 0);
   const items = d.items.map((item, i) => ({
     ...item,
     clip: clips[d.ids[i]] || null,
-    narration_seconds: recorded ? recorded[i].seconds || null : null,
-    cue_seconds: recorded ? recorded[i].cueAt : null,
-    tail_seconds: recorded && musicPath && i === d.items.length - 1 ? END_TAIL_SECONDS : 0,
+    narration_seconds: recorded && recorded[i].seconds ? recorded[i].seconds + wait(i) : null,
+    cue_seconds: recorded && recorded[i].cueAt !== null ? recorded[i].cueAt + wait(i) : null,
+    tail_seconds: recorded && i === d.items.length - 1 ? CLOSING_HOLD - VOICE_LEAD : 0,
   }));
   const reject = d.ids.flatMap((id, i) => (rejected.includes(id) && items[i].ai ? [i] : []));
   const plan = await runPlanner({ items, reject }, workDir, "final");
@@ -84,7 +87,7 @@ async function produce({ draft: d, lines, clips = {}, rejected = [], musicPath, 
   let at = 0;
   const narration = [];
   video.scenes.forEach((scene, i) => {
-    if (recorded && recorded[i].audioPath) narration.push({ audioPath: recorded[i].audioPath, startTime: at + VOICE_LEAD, duration: recorded[i].seconds, text: lines.find((l) => l.id === d.ids[i]).line });
+    if (recorded && recorded[i].audioPath) narration.push({ audioPath: recorded[i].audioPath, startTime: at + VOICE_LEAD + wait(i), duration: recorded[i].seconds, text: lines.find((l) => l.id === d.ids[i]).line });
     at += scene.frames / video.fps;
   });
 
