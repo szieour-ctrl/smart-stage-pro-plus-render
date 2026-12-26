@@ -28,6 +28,7 @@ function askClaude({ system, content, apiKey, maxTokens, onUsage }) {
       method: "POST",
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
     }, (res) => {
+      res.setEncoding("utf8");
       let data = "";
       res.on("data", (c) => (data += c));
       res.on("end", () => {

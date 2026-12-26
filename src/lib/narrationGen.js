@@ -1000,4 +1000,4 @@ async function generateNarration({ address, timelineSegments, voiceId, workDir, 
   };
 }
 
-module.exports = { generateNarration, wordBudgetForSegment, groupContiguousByRoom };
+module.exports = { generateNarration, wordBudgetForSegment, groupContiguousByRoom, generateSegmentedScript };
