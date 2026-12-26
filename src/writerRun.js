@@ -50,7 +50,7 @@ const small = (file) => {
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", file, "-vf", "scale='min(1024,iw)':-2", "-q:v", "4", out]);
   return out;
 };
-const ask = (a) => askClaude(a);
+const ask = (a) => askClaude({ ...a, apiKey: process.env.ANTHROPIC_API_KEY });
 
 async function load(p) {
   const work = path.join(dir, p.key);
