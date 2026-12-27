@@ -1,11 +1,11 @@
-// THROWAWAY: isolated Writer V3 creative test, four calls. Never merge or deploy.
+// THROWAWAY: isolated Writer V3 creative test, two calls. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
 const v3 = require("./lib/writerV3");
-const H = {"token": "3db8a5aa066a0398eae3dd5d7d28578d9bdc3a4b5a47c032ebe166ec401da48a", "parts": ["4074d0a2a9805721113e1c33cc00a6e57e2a8fb82c12224d41bc937485526ed0", "7b648ba9b30a46bab327a5b0f273d34cdd61b5310e59418a9d281e8694acf880", "99e451910032585e4b41ea25e8a7765cee28591d081d9eda1f165ddc81db2a45"]};
-const CAP = 0.25, FILE = "/tmp/writer-v3.1-results.json";
+const H = {"token": "8b0f0f52025fc3a2e56b56150aaecb12aaa2f975a147cbb027455a4d9d7ece5b", "parts": ["2b5462ed312de5ec0c3f76c0a8aa57c4a736b3e8fa69e81d2ce9020032a51dcd", "7b648ba9b30a46bab327a5b0f273d34cdd61b5310e59418a9d281e8694acf880", "99e451910032585e4b41ea25e8a7765cee28591d081d9eda1f165ddc81db2a45"]};
+const CAP = 0.15, FILE = "/tmp/writer-v3.2-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
