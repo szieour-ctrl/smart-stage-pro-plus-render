@@ -3,8 +3,8 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "12b3311f5559cecd08373d0466b4d998fe308bdb1b117029a545819ed1f04f27", "parts": ["f4511399bf8b4108464282ed4a971e29002c3ca3eac577b4241a2a1a75aad291"]};
-const FILE = "/tmp/writer-v3.3-results.json";
+const H = {"token": "2c45c498eff95eb2ad2b3af040200879dc7952d8ff12ca4a29a03e6db462e845", "parts": ["ef86ac912bc5a85f3b7b10a3329540563bf46d372d57e04baf731615459424a6"]};
+const FILE = "/tmp/writer-v3.4-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -13,7 +13,7 @@ const save = () => fs.writeFileSync(FILE, JSON.stringify(run));
 function send(body) {
   const data = JSON.stringify(body);
   const started = Date.now();
-  const record = { request: { model: body.model, max_tokens: body.max_tokens, system_sha256: sha(body.system), user_sha256: sha(body.messages[0].content) } };
+  const record = { request: { model: body.model, max_tokens: body.max_tokens, content_sha256: sha(JSON.stringify(body.messages[0].content)) } };
   run.calls.push(record);
   save();
   return new Promise((resolve, reject) => {
@@ -45,11 +45,12 @@ function send(body) {
   });
 }
 
-async function start({ system, user }) {
+async function start({ images, text }) {
   run.state = "running";
   save();
   try {
-    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 1000, system, messages: [{ role: "user", content: user }] });
+    const content = images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text });
+    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 1500, messages: [{ role: "user", content }] });
     run.spent = out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
     run.errors = [];
   } catch (err) {
