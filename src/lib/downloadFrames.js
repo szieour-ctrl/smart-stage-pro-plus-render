@@ -119,6 +119,9 @@ async function downloadFrames(frames, workDir) {
       // reason (klingMotionPreset, addContinuationMotion, etc. above).
       isHeroShot: !!frame.isHeroShot,
       parentRoomLabel: frame.parentRoomLabel || null,
+      // Hero Shot metadata (room, feature, finalized depth of field, composition, asset and lineage ids), carried as
+      // structured data only. Nothing here is written into a prompt.
+      ...(frame.heroAsset ? { heroAsset: frame.heroAsset } : {}),
       motionPreset: frame.motionPreset || "auto",
       // FIX (July 2026): klingMotionPreset was never in this file's returned
       // object at all — same bug class as the continuation-motion fields

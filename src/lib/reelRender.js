@@ -70,7 +70,7 @@ async function renderReel(job, onStep = () => {}) {
     const reveals = scenes.map((s) => !!(s.reveal && s.reveal.beforeUrl));
     const durations = sb.allocateDurations(lengthSec, reveals);
     if (!durations) throw new Error(`Too many Before -> After reveals for a ${lengthSec}s Reel (each reveal scene needs at least ${sb.REEL_REVEAL_MIN}s). Switch some photos to Standard Motion or choose a longer Reel.`);
-    const frames = await downloadFrames(scenes.map((s, i) => ({ imageUrl: s.imageUrl, ...(reveals[i] ? { beforeUrl: s.reveal.beforeUrl, isBeforeAfter: true, useRevealEffect: true } : {}) })), workDir);
+    const frames = await downloadFrames(scenes.map((s, i) => ({ imageUrl: s.imageUrl, ...(s.heroAsset ? { heroAsset: s.heroAsset } : {}), ...(reveals[i] ? { beforeUrl: s.reveal.beforeUrl, isBeforeAfter: true, useRevealEffect: true } : {}) })), workDir);
     const focals = await computeFocals(frames.map((f, i) => ({ ...f, roomLabel: scenes[i].roomLabel || null })), workDir);
     timings.photosMs = Date.now() - t;
 
