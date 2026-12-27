@@ -52,7 +52,7 @@ function timing(scenes) {
 }
 
 function context({ propertyRecord, subscriberFacts, ...rest }) {
-  return `Property record: ${propertyRecord}\nSubscriber's property facts: ${subscriberFacts}\nProperty data by scene:\n${JSON.stringify(structure(rest))}`;
+  return `Property record: ${propertyRecord}\nSubscriber's property facts: ${subscriberFacts}\nVerified property features by scene:\n${JSON.stringify(structure(rest))}`;
 }
 
 const head = (direction) => (direction ? `Marketing direction from the subscriber: ${direction}\n\n` : "");
