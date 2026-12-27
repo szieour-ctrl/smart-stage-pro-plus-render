@@ -1,11 +1,10 @@
-// THROWAWAY: isolated Writer V3 creative test, two calls. Never merge or deploy.
+// THROWAWAY: isolated Writer V3 creative test, one call. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const v3 = require("./lib/writerV3");
-const H = {"token": "8b0f0f52025fc3a2e56b56150aaecb12aaa2f975a147cbb027455a4d9d7ece5b", "parts": ["2b5462ed312de5ec0c3f76c0a8aa57c4a736b3e8fa69e81d2ce9020032a51dcd", "7b648ba9b30a46bab327a5b0f273d34cdd61b5310e59418a9d281e8694acf880", "99e451910032585e4b41ea25e8a7765cee28591d081d9eda1f165ddc81db2a45"]};
-const CAP = 0.15, FILE = "/tmp/writer-v3.2-results.json";
+const H = {"token": "12b3311f5559cecd08373d0466b4d998fe308bdb1b117029a545819ed1f04f27", "parts": ["f4511399bf8b4108464282ed4a971e29002c3ca3eac577b4241a2a1a75aad291"]};
+const FILE = "/tmp/writer-v3.3-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -46,13 +45,13 @@ function send(body) {
   });
 }
 
-async function start({ directions, ...input }) {
+async function start({ system, user }) {
   run.state = "running";
   save();
   try {
-    const done = await v3.run(input, directions, { send, cap: CAP });
-    run.spent = done.spent;
-    run.errors = done.errors;
+    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 1000, system, messages: [{ role: "user", content: user }] });
+    run.spent = out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
+    run.errors = [];
   } catch (err) {
     run.errors = [err.message];
   }
