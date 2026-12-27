@@ -3,8 +3,8 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "2c45c498eff95eb2ad2b3af040200879dc7952d8ff12ca4a29a03e6db462e845", "parts": ["ef86ac912bc5a85f3b7b10a3329540563bf46d372d57e04baf731615459424a6"]};
-const FILE = "/tmp/writer-v3.4-results.json";
+const H = {"token": "689551ea7342c20ebaec9c9c0f00ccc21a656ccadc785eb272d9f5e238bb83ee", "parts": ["c52f0464f45976e3023222c3736825bcbf15e781c56d8bdefa13ce55727b5a76"]};
+const FILE = "/tmp/writer-v3.5-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
