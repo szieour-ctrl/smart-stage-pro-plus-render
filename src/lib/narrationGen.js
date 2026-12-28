@@ -296,22 +296,10 @@ function enforceWordCeiling(text, maxWords) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length <= maxWords) return text.trim();
 
-  // NEW (this session — Sam's explicit direction after a real render: "31
-  // words is definitely 2 clips [worth of content] — Claude needs to
-  // attempt reframing before chopping at a '.' or ','. The other option
-  // is [fast-pace]."). Before EVER cutting content, try keeping the
-  // WHOLE script — tagged for brisker delivery — as long as it's only
-  // modestly over budget. A multi-photo group that wrote a genuinely
-  // fuller two-sentence script (one clip's worth each) losing the entire
-  // second sentence to a mechanical trim is a worse outcome than both
-  // surviving at a slightly quicker pace. Same caveat as the CTA's tag:
-  // this is a directorial suggestion to Eleven v3, not a guaranteed
-  // speedup — the [narration wpm] log below shows whether it's actually
-  // landing faster on the real voice; if it isn't, this multiplier should
-  // come back down rather than staying at 1.35x.
-  if (words.length <= Math.floor(maxWords * PACE_TAG_BUDGET_MULTIPLIER)) {
-    console.log(`[narration] Segment (${words.length} words) exceeds its ${maxWords}-word budget but fits within the ${PACE_TAG_BUDGET_MULTIPLIER}x pace-tag allowance — tagging ${SEGMENT_PACE_TAG} instead of trimming content.`);
-    return `${SEGMENT_PACE_TAG} ${text.trim()}`;
+  // Before cutting content, keep the whole script if it is only modestly over budget.
+  if (words.length <= Math.floor(maxWords * OVERRUN_ALLOWANCE)) {
+    console.log(`[narration] Segment (${words.length} words) exceeds its ${maxWords}-word budget but is within the ${OVERRUN_ALLOWANCE}x allowance — keeping it whole.`);
+    return text.trim();
   }
 
   let trimmed = words.slice(0, maxWords).join(" ");
@@ -364,43 +352,14 @@ function enforceWordCeiling(text, maxWords) {
 // than risk a fragment — "no CTA" was being treated as better than a
 // slightly-awkward CTA. Real evidence says the opposite: a 14s clip
 // landing completely silent after the address is a much more noticeable
-// defect than a CTA that reads a little quickly. Sam's fix (July 23,
-// 2026): before ever trimming or dropping, try keeping the CTA WHOLE and
-// asking Eleven v3 to deliver it faster via an inline audio tag instead —
-// v3 supports directorial tags like [rushed]/[fast-paced]/[rapid-fire]
-// (NOT a `speed` API param — confirmed elsewhere in this file that speed
-// does nothing on v3; this is a text-embedded delivery cue the model
-// interprets, not a hard timing guarantee). Only falls through to
-// trim/drop logic if the CTA is too long even for a generously tagged
-// budget.
+// defect than a CTA that reads a little quickly, so the CTA is kept whole
+// where it can be before any trimming or dropping (July 23, 2026).
 //
-// CLOSING_PACE_TAG / PACE_TAG_BUDGET_MULTIPLIER are deliberately
-// conservative: a tag is a suggestion to the model, not a guaranteed
-// speedup, and ElevenLabs' own docs note Professional Voice Clones (the
-// voice this codebase uses) aren't fully optimized for v3 yet — so this
-// should be watched against real measured-wpm logs (see [narration wpm]
-// below) before trusting it for a bigger multiplier. 1.35x is intentionally
-// modest: enough to rescue a CTA that's only somewhat over budget, not a
-// license to write arbitrarily long closings.
-// Combined tag, not just a pace cue alone (Sam's addition) — v3 supports
-// layering multiple delivery tags together (documented pattern: e.g.
-// "[frustrated] ... [interjecting]"). [fast-paced] alone risks the CTA
-// sounding thin/hurried once sped up; pairing it with [confident] keeps
-// the assured, inviting tone while still buying back real time. Space-
-// separated bracket tags, both applied as a prefix to the line.
-const CLOSING_PACE_TAG = process.env.CLOSING_PACE_TAG || "[fast-paced] [confident]";
-const PACE_TAG_BUDGET_MULTIPLIER = 1.35;
-// NEW (this session — Sam's explicit direction: a 2-clip multi-photo
-// group that wrote a genuinely fuller script, only to have it collapse
-// to a fragment of itself via mechanical trimming, is a worse outcome
-// than a slightly brisker delivery that keeps both real observations.
-// Reuses the same pace-tag rescue already proven for the CTA, generalized
-// to ordinary segments — see enforceWordCeiling below. Separate env var
-// from CLOSING_PACE_TAG since room narration doesn't need "[confident]"
-// the way a sales CTA does.
-const SEGMENT_PACE_TAG = process.env.SEGMENT_PACE_TAG || "[fast-paced]";
+// Dec 28, 2026 (Sam): Eleven v4 sets its own pace, so no pace tags are added. A line that is only modestly over
+// its word budget (up to OVERRUN_ALLOWANCE) is still kept whole rather than trimmed.
+const OVERRUN_ALLOWANCE = 1.35;
 // Absolute last resort — used only when Claude's own CTA can't be
-// salvaged even with the pace tag AND has no clean trim boundary. A real,
+// salvaged even with the overrun allowance AND has no clean trim boundary. A real,
 // generic CTA beats dead air every time; this is intentionally short so
 // it fits almost any remaining window.
 const FALLBACK_CLOSING_LINE = process.env.FALLBACK_CLOSING_LINE || "Reach out today to schedule your private showing.";
@@ -410,33 +369,31 @@ function enforceClosingWordCeiling(text, maxWords) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length <= maxWords) return text.trim();
 
-  // NEW — try the whole line, tagged for faster delivery, before trimming
-  // anything. Real timing isn't guaranteed by the tag, so this is capped
-  // at a modest multiplier rather than treated as truly unlimited room.
-  if (words.length <= Math.floor(maxWords * PACE_TAG_BUDGET_MULTIPLIER)) {
-    console.log(`[narration] Closing/CTA (${words.length} words) exceeds its ${maxWords}-word budget but fits within the ${PACE_TAG_BUDGET_MULTIPLIER}x pace-tag allowance — tagging ${CLOSING_PACE_TAG} instead of trimming.`);
-    return `${CLOSING_PACE_TAG} ${text.trim()}`;
+  // Try the whole line before trimming anything.
+  if (words.length <= Math.floor(maxWords * OVERRUN_ALLOWANCE)) {
+    console.log(`[narration] Closing/CTA (${words.length} words) exceeds its ${maxWords}-word budget but is within the ${OVERRUN_ALLOWANCE}x allowance — keeping it whole.`);
+    return text.trim();
   }
 
   const trimmed = words.slice(0, maxWords).join(" ");
   const lastPunctIdx = Math.max(trimmed.lastIndexOf("."), trimmed.lastIndexOf("!"), trimmed.lastIndexOf("?"));
   if (lastPunctIdx > trimmed.length * 0.5) {
-    return `${CLOSING_PACE_TAG} ${trimmed.slice(0, lastPunctIdx + 1)}`;
+    return trimmed.slice(0, lastPunctIdx + 1);
   }
   const lastCommaIdx = trimmed.lastIndexOf(",");
   if (lastCommaIdx > trimmed.length * 0.4) {
     const clean = stripTrailingStopwords(trimmed.slice(0, lastCommaIdx));
     // Require a real amount of content survived the trim (not just "This
     // home,") — otherwise this is barely better than the raw fallback.
-    if (clean.split(/\s+/).filter(Boolean).length >= 4) return `${CLOSING_PACE_TAG} ${clean}`;
+    if (clean.split(/\s+/).filter(Boolean).length >= 4) return clean;
   }
   // CHANGED (this session) — previously dropped to "" here. Real evidence
   // shows that produces a fully silent outro on a clip with real time to
   // spare, which is worse than a generic-but-real CTA. Falls back to a
-  // fixed line instead of dead air; only reachable when even the pace-tag
+  // fixed line instead of dead air; only reachable when even the overrun
   // allowance and a clean-boundary trim both failed.
-  console.log(`[narration] Closing/CTA line had no clean boundary within its ${maxWords}-word budget even with the pace-tag allowance — using the fixed fallback CTA rather than leaving the outro silent.`);
-  return `${CLOSING_PACE_TAG} ${FALLBACK_CLOSING_LINE}`;
+  console.log(`[narration] Closing/CTA line had no clean boundary within its ${maxWords}-word budget even with the overrun allowance — using the fixed fallback CTA rather than leaving the outro silent.`);
+  return FALLBACK_CLOSING_LINE;
 }
 
 function enforceCombinedWordCeiling(text, closing, maxWords) {
@@ -450,7 +407,7 @@ function enforceCombinedWordCeiling(text, closing, maxWords) {
     return { text, closing: enforceClosingWordCeiling(closing, closingWords - excess) };
   }
   // Trimming closing alone isn't enough — trim text too, but still run
-  // the closing through enforceClosingWordCeiling (pace tag / fallback
+  // the closing through enforceClosingWordCeiling (allowance / fallback
   // line) rather than dropping it outright, for the same reason as above:
   // a CTA that needs both fields squeezed is still better delivered than
   // silent.
@@ -894,6 +851,30 @@ function generateSegmentAudio(text, voiceId, apiKey, speed) {
 // Throws on any failure — caller (renderPipeline.js) treats a narration
 // failure as non-fatal to the video itself, same principle as Kling
 // falling back to Ken Burns rather than failing the whole job.
+// The voice reads "234" as "two hundred thirty-four". House numbers are spelled the way people say them, in the
+// text sent to the voice only; the script and captions keep the digits. 1–2 and 5+ digit numbers are left alone.
+const ONES = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const twoDigits = (n) => (n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : ""));
+
+function spokenHouseNumber(digits) {
+  if (!/^[1-9]\d{2,3}$/.test(digits)) return digits;
+  const n = Number(digits);
+  if (n % 1000 === 0) return `${ONES[n / 1000]} thousand`;
+  const head = twoDigits(Math.floor(n / 100));
+  const tail = n % 100;
+  if (tail === 0) return `${head} hundred`;
+  return `${head} ${tail < 10 ? `oh ${ONES[tail]}` : twoDigits(tail)}`;
+}
+
+// Rewrites only the fixed "This is <street>." sentence that this file inserts into the closing line.
+function textForVoice(text, address) {
+  const street = address ? address.split(",")[0].trim() : "";
+  const m = street.match(/^(\d+)(\s.*)$/);
+  if (!m) return text;
+  return text.replace(`This is ${street}.`, () => `This is ${spokenHouseNumber(m[1])}${m[2]}.`);
+}
+
 async function generateNarration({ address, timelineSegments, voiceId, workDir, anthropicKey, elevenLabsKey }) {
   const scriptSegments = await generateSegmentedScript(address, timelineSegments, anthropicKey);
 
@@ -950,7 +931,7 @@ async function generateNarration({ address, timelineSegments, voiceId, workDir, 
     // CROSSFADE_DURATION/SEGMENT_BREATHING_ROOM_SECONDS math).
     const availableWindow = seg.availableWindow;
 
-    let audioBuffer = await generateSegmentAudio(scriptEntry.text, voiceId, elevenLabsKey);
+    let audioBuffer = await generateSegmentAudio(textForVoice(scriptEntry.text, address), voiceId, elevenLabsKey);
     let audioPath = path.join(workDir, `narration_seg_${seg.index}.mp3`);
     fs.writeFileSync(audioPath, audioBuffer);
     let realDuration = await probeDuration(audioPath);
@@ -1000,4 +981,4 @@ async function generateNarration({ address, timelineSegments, voiceId, workDir, 
   };
 }
 
-module.exports = { generateNarration, wordBudgetForSegment, groupContiguousByRoom };
+module.exports = { generateNarration, wordBudgetForSegment, groupContiguousByRoom, textForVoice };
