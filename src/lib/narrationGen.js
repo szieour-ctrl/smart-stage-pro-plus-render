@@ -258,7 +258,7 @@ function groupContiguousByRoom(localFrames, framePaths, timeline) {
 // address token Claude just didn't use; the JSON-array preamble Claude
 // added despite being told not to) — same lesson: stop depending on
 // instruction compliance for anything that must be exactly right, enforce
-// it in code instead. eleven_v3 has no speed correction (see below), so
+// it in code instead. eleven_v4 has no speed correction (see below), so
 // word count is the ONLY lever left to guarantee a segment fits its
 // window — this has to actually hold, not just be asked for.
 //
@@ -852,7 +852,7 @@ function generateSegmentAudio(text, voiceId, apiKey, speed) {
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify({
       text,
-      model_id: "eleven_v3",
+      model_id: "eleven_v4",
       ...(speed ? { voice_settings: { speed } } : {}),
     });
     const req = https.request({
@@ -961,8 +961,8 @@ async function generateNarration({ address, timelineSegments, voiceId, workDir, 
     // Eleven v3 model.") plus a real log showing speed=1.20 producing the
     // EXACT SAME duration as the uncorrected take: this call has never
     // once actually shortened anything on eleven_v3, the model this
-    // codebase uses and Sam has explicitly chosen to keep for its
-    // expressiveness. It was burning a second ElevenLabs API call and
+    // codebase used then (now eleven_v4, which has no speed
+    // control). It was burning a second ElevenLabs API call and
     // real latency per overrun segment for zero effect. There is now NO
     // correction step — SPEAKING_RATE_WORDS_PER_MINUTE (lowered to the
     // observed pace floor for exactly this reason) and the per-segment
@@ -972,7 +972,7 @@ async function generateNarration({ address, timelineSegments, voiceId, workDir, 
     if (realDuration > seg.availableWindow) {
       console.error(
         `[NARRATION OVERRUN — NO CORRECTION AVAILABLE] segment ${seg.index}: ${realDuration.toFixed(2)}s ` +
-        `ran over its ${seg.availableWindow.toFixed(2)}s window. eleven_v3 does not support speed correction, ` +
+        `ran over its ${seg.availableWindow.toFixed(2)}s window. eleven_v4 does not support speed correction, ` +
         `so this segment will play past its window uncorrected. If this fires often, the word budget ` +
         `(SPEAKING_RATE_WORDS_PER_MINUTE) is still too generous for this voice/content, not a one-off.`
       );
