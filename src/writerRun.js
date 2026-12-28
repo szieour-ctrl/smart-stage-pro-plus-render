@@ -3,8 +3,8 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "689426f659eca389f1f5278d4dc133530e40807a1564a2d4f25db86714febec8", "parts": ["324196e88457c882a5d3cd97a4f3865a7cdd8656464930a95e93e09971006fd0", "9721d551767761349791b0e537fe4c2047f35a52bae7b05b6d243c1be08f4788", "24bfb4d86cf95d6d2b39e82c6a2a955539c6e9f6f48baf5d214a304a61aa05eb", "8d1855a24c2def9410e1091bea1610fe2bab46375a3afe5abc3505b5005660ef"]};
-const FILE = "/tmp/writer-v3.7-results.json";
+const H = {"token": "8502b5ecc9d3554901907ac7cd6355fd6e1e2a43f3ec1b42c7802459fed05d65", "parts": ["324196e88457c882a5d3cd97a4f3865a7cdd8656464930a95e93e09971006fd0", "9721d551767761349791b0e537fe4c2047f35a52bae7b05b6d243c1be08f4788", "24bfb4d86cf95d6d2b39e82c6a2a955539c6e9f6f48baf5d214a304a61aa05eb"]};
+const FILE = "/tmp/writer-v3.8-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -67,12 +67,15 @@ module.exports = (app, express) => {
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = String(req.body.input || "").trim();
-    const at = H.parts.indexOf(sha(raw));
+    // Parts 0-2 (images, prompt) must match their hashes; the property inputs may change without a rebuild.
+    let at = H.parts.indexOf(sha(raw)), value = null;
+    try { value = JSON.parse(raw); } catch (e) { return res.send(`rejected: not JSON (length ${raw.length})`); }
+    if (at < 0 && typeof value.inputs === "string" && Object.keys(value).length === 1) at = H.parts.length;
     if (at < 0) return res.send(`rejected: does not match a prepared part (length ${raw.length})`);
-    parts[at] = JSON.parse(raw);
+    parts[at] = value;
     const have = parts.filter(Boolean).length;
-    if (have === H.parts.length) start(Object.assign({}, ...parts));
-    res.send(`accepted part ${at}; ${have} of ${H.parts.length}`);
+    if (have === H.parts.length + 1) start(Object.assign({}, ...parts));
+    res.send(`accepted part ${at}; ${have} of ${H.parts.length + 1}`);
   });
   app.get("/:k/report", gate, (req, res) => res.type("text/plain").send(JSON.stringify(run)));
 };
