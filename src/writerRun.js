@@ -1,10 +1,10 @@
-// THROWAWAY: isolated Writer V3 creative test, one call. Never merge or deploy.
+// THROWAWAY: isolated Writer V4 creative test, two listings, one call each. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "71e76067b3076aeeb232d6fb398122aa442325da2175bf6cdbf87d6571293d6f", "parts": ["324196e88457c882a5d3cd97a4f3865a7cdd8656464930a95e93e09971006fd0", "68d49ea6981525556154aad643379469db90a04a6b7c7fc9e06afeec08da9bde", "298b7827caf3419d838f67acfefc9a41af9b9a1b8fcba1493b1f73ee60bd573b", "4d0769eb0bb34440cc58f331635f52029e92a3a3fd4b5d2bc5d81f51379bbba2", "293fa5158ecf2d1fca17c95557154360f1a430790664a7cef69179bc4a18f83b", "e7fa04cbed97d691ed1e80465c896dd862f65cd999ac10bc50c8eb008901a82a"]};
-const FILE = "/tmp/writer-v3.13-results.json";
+const H = {"token": "4e33d9942988ce0af059e76c3b889f22144010830b88a3d17f5228881b220abf", "parts": ["10b6d47d7bb07dff406ec095dc1b90d2bc6235b1cdaa3f618e2a168a7828167d", "6b1d05a7f25dc8de177ba0088397b121699474ed28866a3128736a7b6649e272", "7c973240e09402aade9954c1563bd65703452292257635b0b6978012a546a1e0", "4ce93c87acd0c6e64b1a1c66f28f6dfaf7a905f488e01318094ce09bb0b65cd6"]};
+const FILE = "/tmp/writer-v4-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -45,16 +45,20 @@ function send(body) {
   });
 }
 
-async function start({ images, t1, t2, t3, t4, inputs }) {
+async function start({ p1, p2, mg, bm }) {
   run.state = "running";
+  run.errors = [];
   save();
-  try {
-    const content = images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text: t1 + t2 + t3 + t4 + "\n\n" + inputs });
-    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 13000, thinking: { type: "enabled", budget_tokens: 10000 }, messages: [{ role: "user", content }] });
-    run.spent = out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
-    run.errors = [];
-  } catch (err) {
-    run.errors = [err.message];
+  for (const [name, job] of [["mg", mg], ["bm", bm]]) {
+    try {
+      const content = job.images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text: p1 + p2 + "\n\n" + job.inputs });
+      const out = await send({ model: "claude-sonnet-4-6", max_tokens: 13000, thinking: { type: "enabled", budget_tokens: 10000 }, messages: [{ role: "user", content }] });
+      run.calls[run.calls.length - 1].listing = name;
+      run.spent = (run.spent || 0) + out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
+    } catch (err) {
+      run.errors.push(`${name}: ${err.message}`);
+    }
+    save();
   }
   run.state = "done";
   save();
@@ -63,7 +67,7 @@ async function start({ images, t1, t2, t3, t4, inputs }) {
 module.exports = (app, express) => {
   const gate = (req, res, next) => (sha(req.params.k) === H.token ? next() : res.status(404).send("not found"));
   const parts = [];
-  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V3.1</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V4</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = String(req.body.input || "").trim();
