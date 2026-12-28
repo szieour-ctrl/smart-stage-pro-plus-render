@@ -3,8 +3,8 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "d251c2b8643678d7e07b87f046791765f94c8a82ab80b9e0fb3bad94464d82e5", "parts": ["2491d1c76954c9e44ef6d7a41ac5f6580cb1fa2bf5f4cc8659eaaccb74bedd2d"]};
-const FILE = "/tmp/writer-v3.6-results.json";
+const H = {"token": "689426f659eca389f1f5278d4dc133530e40807a1564a2d4f25db86714febec8", "parts": ["324196e88457c882a5d3cd97a4f3865a7cdd8656464930a95e93e09971006fd0", "9721d551767761349791b0e537fe4c2047f35a52bae7b05b6d243c1be08f4788", "24bfb4d86cf95d6d2b39e82c6a2a955539c6e9f6f48baf5d214a304a61aa05eb", "8d1855a24c2def9410e1091bea1610fe2bab46375a3afe5abc3505b5005660ef"]};
+const FILE = "/tmp/writer-v3.7-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -28,7 +28,7 @@ function send(body) {
         try {
           if (res.statusCode !== 200) throw new Error(`status ${res.statusCode}: ${text.slice(0, 300)}`);
           const reply = JSON.parse(text);
-          const out = { text: reply.content.filter((b) => b.type === "text").map((b) => b.text).join(""), input_tokens: reply.usage.input_tokens, output_tokens: reply.usage.output_tokens, stop_reason: reply.stop_reason, id: reply.id, ms: Date.now() - started };
+          const out = { text: reply.content.filter((b) => b.type === "text").map((b) => b.text).join(""), input_tokens: reply.usage.input_tokens, output_tokens: reply.usage.output_tokens, stop_reason: reply.stop_reason, thinking: reply.content.filter((b) => b.type === "thinking").map((b) => b.thinking).join(""), id: reply.id, ms: Date.now() - started };
           Object.assign(record, out);
           save();
           resolve(out);
@@ -40,17 +40,17 @@ function send(body) {
       });
     });
     req.on("error", reject);
-    req.setTimeout(180000, () => req.destroy(new Error("model call timed out")));
+    req.setTimeout(600000, () => req.destroy(new Error("model call timed out")));
     req.end(data);
   });
 }
 
-async function start({ images, text }) {
+async function start({ images, a, b, inputs }) {
   run.state = "running";
   save();
   try {
-    const content = images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text });
-    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 1500, messages: [{ role: "user", content }] });
+    const content = images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text: a + b + "\n\n" + inputs });
+    const out = await send({ model: "claude-sonnet-4-6", max_tokens: 13000, thinking: { type: "enabled", budget_tokens: 10000 }, messages: [{ role: "user", content }] });
     run.spent = out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
     run.errors = [];
   } catch (err) {
