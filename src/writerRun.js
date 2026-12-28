@@ -3,8 +3,8 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "d60ba4e03772ba8d9ba4be763fb7134da764776ebc65d64a84d3a524b10ec89e", "parts": ["757acdeecab67fb610582467993701bfdba43313c48cd8d2a2eebe12a2002c3c", "00a66d2a277a4e9a65ffd05f762c9c3fc09ed8c06daff214b176222951f9685f", "11a09d82a0075afb7cd73a62bf82c979aab0e9bb73397d3588b64eb7c5a10a77", "5a1584c57ebe5cb4c0f9156a003288bd0a28fc216909ff1f27c5c83e4278af37", "2b13be06433e6802991792128c6ffeb02c75de7183dc7f6d2e1130894dff057b", "f101ebe266c08f9bd1b268926423b19d183caab06ceb1287ee395ee28387e309"]};
-const FILE = "/tmp/writer-v3.11-results.json";
+const H = {"token": "dcc0d965748b4a4e0031d2263e0c005a37f8a4c81314be7d584ba9ef0807ef30", "parts": ["324196e88457c882a5d3cd97a4f3865a7cdd8656464930a95e93e09971006fd0", "00a66d2a277a4e9a65ffd05f762c9c3fc09ed8c06daff214b176222951f9685f", "11a09d82a0075afb7cd73a62bf82c979aab0e9bb73397d3588b64eb7c5a10a77", "5a1584c57ebe5cb4c0f9156a003288bd0a28fc216909ff1f27c5c83e4278af37", "2b13be06433e6802991792128c6ffeb02c75de7183dc7f6d2e1130894dff057b", "9f091f2326fa9a0ef8324695fd8a34a9d9b7228d6a2d0417720f6cdf24c73587"]};
+const FILE = "/tmp/writer-v3.12-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
