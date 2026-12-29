@@ -59,7 +59,7 @@ async function load(key) {
 function addLinks(raw) {
   const urls = raw.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => new URL(l));
   if (!urls.every((u) => u.protocol === "https:" && /^[a-z0-9.-]+\.s3[a-z0-9.-]*\.amazonaws\.com$/.test(u.hostname) && u.hostname === urls[0].hostname)) return "rejected: not this storage";
-  for (const u of urls) links[decodeURIComponent(u.pathname.slice(1))] = u.href;
+  for (const u of urls) links[decodeURIComponent(u.pathname.slice(1)).replace(/\.proc\.jpg$/, ".jpg")] = u.href;
   origin = urls[0].origin;
   return `links held: ${Object.keys(links).length}`;
 }
