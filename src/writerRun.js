@@ -3,7 +3,7 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["e0c0b1e202f3a16fea52a7d0c3952fd44de53e2c5342629f753927262bd21d43", "7b839a16feb35e175aa56c2d8bb617110be3c0fe874d69606401c762b418a0e8", "5f48ee6c3af5079127aa8a1e98d92700ce53a673c5e52a8ae0c527bc9cdc452a", "b0961a8b0cdff9c0f03c84ebd083dc4dc6d6f5e0a136ec7ffb1a504e11de0cdb"]};
+const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["e0c0b1e202f3a16fea52a7d0c3952fd44de53e2c5342629f753927262bd21d43", "7b839a16feb35e175aa56c2d8bb617110be3c0fe874d69606401c762b418a0e8", "f0c79a4d170d2ffbf67fe5c36c42c20677548655ff76c18bc083ff1db4381ec4", "ee16ef5990e442a1459dda6183b632d8d007b47ff8b77feea11ac85d50b23595"]};
 const FILE = "/tmp/writer-v52-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
