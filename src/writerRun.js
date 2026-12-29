@@ -99,5 +99,14 @@ module.exports = (app, express) => {
     if (have === H.parts.length) start(parts);
     res.send(`accepted part ${at}; ${have} of ${H.parts.length}`);
   });
+  // Says whether storage settings exist (yes/no only, never values) and whether one public listing photo can be read.
+  app.get("/:k/check", gate, async (req, res) => {
+    const has = {};
+    for (const n of ["S3_REGION", "S3_BUCKET_NAME", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY"]) has[n] = !!process.env[n];
+    let read = "ok";
+    try { await load("listings/2525-demo-st/originals/exterior-front-front-porch-01.jpg"); }
+    catch (err) { read = `${err.name}: ${String(err.message).slice(0, 80).replace(/AKIA[0-9A-Z]+/g, "[id]")}`; }
+    res.json({ has, read });
+  });
   app.get("/:k/report", gate, (req, res) => res.type("text/plain").send(JSON.stringify(run)));
 };
