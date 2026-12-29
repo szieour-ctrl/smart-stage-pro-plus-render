@@ -1,10 +1,10 @@
-// THROWAWAY: isolated Writer V5 creative test, two listings, one call each. Never merge or deploy.
+// THROWAWAY: isolated Writer V5.1 creative test, two listings, one call each. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "05219da55a3bf9ef08187cbc5893f5fa58b7cba1a9138e09f9472ad37784caf2", "parts": ["7fd107ecd4cdbfac96d14a99c690ddfcd094771bfd9ac88ffa8ac2b3c18a9e32", "600e7f25385a3b6af5d5bd2f99f23e22db6225a2be7e38dc09796496bb9af151", "293fdb89b3d1499ab352555b8348f25063f0cbcb3b2d0974c9394d3f228a78b2", "7c973240e09402aade9954c1563bd65703452292257635b0b6978012a546a1e0", "4ce93c87acd0c6e64b1a1c66f28f6dfaf7a905f488e01318094ce09bb0b65cd6"]};
-const FILE = "/tmp/writer-v5-results.json";
+const H = {"token": "1738b73d484c07b417edec29750bfea4a612f3d74d0f6c51037ce8911af341f0", "parts": ["f3e20b80e1a11e3b461efc9cb7750a4ab50544ac4929a59836731ff5447ba07a", "74705ba7b69a94b79dbe9f79c339ce74c77b0b60caca14121ebd0e2ed8a5916c", "a940a28fc314b40aa20f3628831fc66692dcfe2cca1e20fd65864cab7e16d6de", "c37f9f98ab43ed46bd9658f16574af631ef7fa86a967e98b57d4132530864b09"]};
+const FILE = "/tmp/writer-v51-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -45,14 +45,18 @@ function send(body) {
   });
 }
 
-async function start({ p1, p2, p3, mg, bm }) {
+const norm = (s) => s.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, "")).join("\n").trim();
+
+async function start([p1, p2, mg, bm]) {
   run.state = "running";
   run.errors = [];
   save();
   for (const [name, job] of [["mg", mg], ["bm", bm]]) {
     try {
-      const content = job.images.flatMap((url, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url } }]).concat({ type: "text", text: p1 + p2 + p3 + "\n\n" + job.inputs });
-      const out = await send({ model: "claude-sonnet-4-6", max_tokens: 13000, thinking: { type: "enabled", budget_tokens: 10000 }, messages: [{ role: "user", content }] });
+      const [head, ...rest] = job.split("\n");
+      const [base, slug, ...files] = head.split(" ");
+      const content = files.flatMap((f, i) => [{ type: "text", text: `Image ${i + 1}:` }, { type: "image", source: { type: "url", url: `${base}${slug}/${f}.jpg` } }]).concat({ type: "text", text: p1 + "\n\n" + p2 + "\n\n" + rest.join("\n").trim() });
+      const out = await send({ model: "claude-sonnet-4-6", max_tokens: 16000, thinking: { type: "enabled", budget_tokens: 10000 }, messages: [{ role: "user", content }] });
       run.calls[run.calls.length - 1].listing = name;
       run.spent = (run.spent || 0) + out.input_tokens * 3e-6 + out.output_tokens * 15e-6;
     } catch (err) {
@@ -67,15 +71,15 @@ async function start({ p1, p2, p3, mg, bm }) {
 module.exports = (app, express) => {
   const gate = (req, res, next) => (sha(req.params.k) === H.token ? next() : res.status(404).send("not found"));
   const parts = [];
-  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.1</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
-    const raw = String(req.body.input || "").trim();
+    const raw = norm(String(req.body.input || ""));
     const at = H.parts.indexOf(sha(raw));
     if (at < 0) return res.send(`rejected: does not match a prepared part (length ${raw.length})`);
-    parts[at] = JSON.parse(raw);
+    parts[at] = raw;
     const have = parts.filter(Boolean).length;
-    if (have === H.parts.length) start(Object.assign({}, ...parts));
+    if (have === H.parts.length) start(parts);
     res.send(`accepted part ${at}; ${have} of ${H.parts.length}`);
   });
   app.get("/:k/report", gate, (req, res) => res.type("text/plain").send(JSON.stringify(run)));
