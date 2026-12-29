@@ -1,10 +1,10 @@
-// THROWAWAY: isolated Writer V5.5 creative test, Mountaingate only, one call. Never merge or deploy.
+// THROWAWAY: isolated Writer V5.2 creative test, Mountaingate only, one call. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["64cfc2efc14dc5a7682c9cbfe2a75eb58511cddf7b009780af2460d78fa041ad", "4e6d76c8827e47ded87d376a82302423f6a87de308caae18accf006ee5a9a2a6", "05ea90ae065343b5e6b93bf1ec8bf624ed47c399d9666ce5a4a7bb72203277f9"]};
-const FILE = "/tmp/writer-v55-results.json";
+const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["698dae2db502f70ebb84e2dbdb3eec0e47eef797de6c771187cce18d38e082cc", "0d22f091cf121fc204d234c968b21c7f938aa91c1bdbac1c3fd06378167a4859", "05ea90ae065343b5e6b93bf1ec8bf624ed47c399d9666ce5a4a7bb72203277f9"]};
+const FILE = "/tmp/writer-v60-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -71,7 +71,7 @@ async function start([p1, p2, mg]) {
 module.exports = (app, express) => {
   const gate = (req, res, next) => (sha(req.params.k) === H.token ? next() : res.status(404).send("not found"));
   const parts = [];
-  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.5</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.2</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = norm(String(req.body.input || ""));
