@@ -1,10 +1,10 @@
-// THROWAWAY: isolated Writer V5.1 creative test, two listings, one call each. Never merge or deploy.
+// THROWAWAY: isolated Writer V5.2 creative test, two listings, one call each. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "1738b73d484c07b417edec29750bfea4a612f3d74d0f6c51037ce8911af341f0", "parts": ["f3e20b80e1a11e3b461efc9cb7750a4ab50544ac4929a59836731ff5447ba07a", "74705ba7b69a94b79dbe9f79c339ce74c77b0b60caca14121ebd0e2ed8a5916c", "a940a28fc314b40aa20f3628831fc66692dcfe2cca1e20fd65864cab7e16d6de", "c37f9f98ab43ed46bd9658f16574af631ef7fa86a967e98b57d4132530864b09"]};
-const FILE = "/tmp/writer-v51-results.json";
+const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["e0c0b1e202f3a16fea52a7d0c3952fd44de53e2c5342629f753927262bd21d43", "7b839a16feb35e175aa56c2d8bb617110be3c0fe874d69606401c762b418a0e8", "5f48ee6c3af5079127aa8a1e98d92700ce53a673c5e52a8ae0c527bc9cdc452a", "b0961a8b0cdff9c0f03c84ebd083dc4dc6d6f5e0a136ec7ffb1a504e11de0cdb"]};
+const FILE = "/tmp/writer-v52-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -71,7 +71,7 @@ async function start([p1, p2, mg, bm]) {
 module.exports = (app, express) => {
   const gate = (req, res, next) => (sha(req.params.k) === H.token ? next() : res.status(404).send("not found"));
   const parts = [];
-  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.1</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.2</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = norm(String(req.body.input || ""));
