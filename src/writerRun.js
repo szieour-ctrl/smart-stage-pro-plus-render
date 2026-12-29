@@ -47,14 +47,21 @@ function send(body) {
 
 const sharp = require("sharp");
 const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
-// Images are read with the service's own storage access and resized like production before the call.
+// Images are fetched by web address and resized like production. View links are held in memory only, never saved or echoed.
+const links = {};
+let origin = null;
 async function load(key) {
-  const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
-  const got = await s3.send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }));
-  const chunks = [];
-  for await (const c of got.Body) chunks.push(c);
-  const jpg = await sharp(Buffer.concat(chunks)).rotate().resize({ width: 1568, height: 1568, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+  const got = await fetch(links[key] || `${origin}/${key}`);
+  if (!got.ok) { const err = new Error("fetch failed"); err.name = `HTTP ${got.status}`; throw err; }
+  const jpg = await sharp(Buffer.from(await got.arrayBuffer())).rotate().resize({ width: 1568, height: 1568, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
   return { type: "base64", media_type: "image/jpeg", data: jpg.toString("base64") };
+}
+function addLinks(raw) {
+  const urls = raw.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => new URL(l));
+  if (!urls.every((u) => u.protocol === "https:" && /^[a-z0-9.-]+\.s3[a-z0-9.-]*\.amazonaws\.com$/.test(u.hostname) && u.hostname === urls[0].hostname)) return "rejected: not this storage";
+  for (const u of urls) links[decodeURIComponent(u.pathname.slice(1))] = u.href;
+  origin = urls[0].origin;
+  return `links held: ${Object.keys(links).length}`;
 }
 
 const norm = (s) => s.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, "")).join("\n").trim();
@@ -92,21 +99,14 @@ module.exports = (app, express) => {
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = norm(String(req.body.input || ""));
+    if (raw.startsWith("https://")) return res.send(addLinks(raw));
+    if (!origin) return res.send("send the links first");
     const at = H.parts.indexOf(sha(raw));
     if (at < 0) return res.send(`rejected: does not match a prepared part (length ${raw.length})`);
     parts[at] = raw;
     const have = parts.filter(Boolean).length;
     if (have === H.parts.length) start(parts);
     res.send(`accepted part ${at}; ${have} of ${H.parts.length}`);
-  });
-  // Says whether storage settings exist (yes/no only, never values) and whether one public listing photo can be read.
-  app.get("/:k/check", gate, async (req, res) => {
-    const has = {};
-    for (const n of ["S3_REGION", "S3_BUCKET_NAME", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "ANTHROPIC_API_KEY"]) has[n] = !!process.env[n];
-    let read = "ok";
-    try { await load("listings/2525-demo-st/originals/exterior-front-front-porch-01.jpg"); }
-    catch (err) { read = `${err.name}: ${String(err.message).slice(0, 80).replace(/AKIA[0-9A-Z]+/g, "[id]")}`; }
-    res.json({ has, read });
   });
   app.get("/:k/report", gate, (req, res) => res.type("text/plain").send(JSON.stringify(run)));
 };
