@@ -1,10 +1,10 @@
-// THROWAWAY: isolated Writer V5.2 creative test, two listings, one call each. Never merge or deploy.
+// THROWAWAY: isolated Writer V5.3 creative test, Mountaingate only, one call. Never merge or deploy.
 // Prompts and property data are posted at runtime and are not in this repository.
 const fs = require("fs");
 const crypto = require("crypto");
 const https = require("https");
-const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["e0c0b1e202f3a16fea52a7d0c3952fd44de53e2c5342629f753927262bd21d43", "7b839a16feb35e175aa56c2d8bb617110be3c0fe874d69606401c762b418a0e8", "f0c79a4d170d2ffbf67fe5c36c42c20677548655ff76c18bc083ff1db4381ec4", "ee16ef5990e442a1459dda6183b632d8d007b47ff8b77feea11ac85d50b23595"]};
-const FILE = "/tmp/writer-v52-results.json";
+const H = {"token": "a889feca8c1ab2e6293f0bd2ff72b275b0274144cf1b90c3248c8ef5295abe0e", "parts": ["e0c0b1e202f3a16fea52a7d0c3952fd44de53e2c5342629f753927262bd21d43", "aa72c878cea10eb26852e862c9e29d9a6bd2ff0fbbe13806dc0b5d808d370c00", "f0c79a4d170d2ffbf67fe5c36c42c20677548655ff76c18bc083ff1db4381ec4"]};
+const FILE = "/tmp/writer-v53-results.json";
 const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 
 let run = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, "utf8")) : { state: "waiting", calls: [] };
@@ -47,11 +47,11 @@ function send(body) {
 
 const norm = (s) => s.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+$/, "")).join("\n").trim();
 
-async function start([p1, p2, mg, bm]) {
+async function start([p1, p2, mg]) {
   run.state = "running";
   run.errors = [];
   save();
-  for (const [name, job] of [["mg", mg], ["bm", bm]]) {
+  for (const [name, job] of [["mg", mg]]) {
     try {
       const [head, ...rest] = job.split("\n");
       const [base, slug, ...files] = head.split(" ");
@@ -71,7 +71,7 @@ async function start([p1, p2, mg, bm]) {
 module.exports = (app, express) => {
   const gate = (req, res, next) => (sha(req.params.k) === H.token ? next() : res.status(404).send("not found"));
   const parts = [];
-  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.2</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
+  app.get("/:k/", gate, (req, res) => res.send('<!doctype html><title>Writer V5.3</title><form method="post" action="run"><label>Input <textarea name="input" rows="20" cols="100"></textarea></label><br><button>Send</button></form>'));
   app.post("/:k/run", gate, express.urlencoded({ extended: false, limit: "200kb" }), (req, res) => {
     if (run.state !== "waiting") return res.send("already started");
     const raw = norm(String(req.body.input || ""));
