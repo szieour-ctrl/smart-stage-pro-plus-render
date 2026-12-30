@@ -639,17 +639,11 @@ async function generateKlingClip(frame, workDir) {
 
   const prompt = buildPrompt(frame);
 
-  // FIX (Sep 9, 2026 — Sam's real-world correction): this comment and
-  // clamp previously claimed Kling's API accepts 3-15s. Real minimum is
-  // 5s, not 3 — clamping to 3 or 4 here would have sent a value Kling
-  // either rejects or silently re-clamps itself, the same category of
-  // silent-mismatch bug the July 2026 fractional-duration 422 was. Our
-  // room-type defaults are a flat 6.0s (motionPresets.js
-  // DEFAULT_DURATIONS), safely above this floor, so this mostly won't
-  // bite in practice — but the clamp itself needs to be correct
-  // regardless of what currently happens to avoid it.
+  // Kling o3 standard accepts whole seconds from 3 to 15 (fal's API docs,
+  // checked Dec 30, 2026; Sam's 3s tests on fal.ai). Do not raise this floor
+  // back to 5. Live room-type defaults are 6.0s (motionPresets.js).
   const rawDuration = frame.durationSeconds || 5;
-  const roundedDuration = Math.min(15, Math.max(5, Math.round(rawDuration)));
+  const roundedDuration = Math.min(15, Math.max(3, Math.round(rawDuration)));
   const duration = String(roundedDuration);
 
   // NEW (Sep 10, 2026) — two-image crop workflow, ported from
@@ -814,7 +808,7 @@ async function applyKlingMotion(frame, workDir, fallbackFn, pendingClip) {
 // standalone AI Motion dropdown.
 //
 // Kling has no fixed-enum duration ceiling the way LTX does (LTX snaps to
-// 6/8/10/.../20s; Kling accepts any integer 5-15s — see generateKlingClip's
+// 6/8/10/.../20s; Kling accepts any integer 3-15s — see generateKlingClip's
 // clamp above) — but generateKlingClip only ever returns a bare file path,
 // not the duration it actually rendered at, so this re-derives the same
 // clamp independently rather than changing generateKlingClip's return
@@ -834,7 +828,7 @@ async function generateKlingRevealContinuation(frame, endMotion, workDir, jobId)
   ensureConfigured();
 
   const rawDuration = frame.continuationDurationSeconds || 5;
-  const klingDuration = Math.min(15, Math.max(5, Math.round(rawDuration)));
+  const klingDuration = Math.min(15, Math.max(3, Math.round(rawDuration)));
 
   console.log(
     `  [${jobId}] [Kling] Reveal continuation — preset: "${endMotion}", requested ${rawDuration}s, rendering at ${klingDuration}s`

@@ -574,7 +574,7 @@ async function processRenderJob(job) {
         //
         // continuationDuration above is the DESIRED/padded value (a
         // flexible float). Ken Burns respects it exactly. Kling cannot —
-        // generateKlingClip clamps to an integer 5-15s — so
+        // generateKlingClip clamps to an integer 3-15s — so
         // generateKlingRevealContinuation snaps to the nearest valid value
         // internally and returns what it ACTUALLY rendered at
         // (klingDuration). That real value, not the original request, is
@@ -591,7 +591,7 @@ async function processRenderJob(job) {
         // generateKlingRevealContinuation() instead, following the same
         // "actual rendered duration must flow into buildRevealClip's trim,
         // not the requested one" reasoning documented above for LTX's
-        // fixed-enum snap — Kling's own clamp (5-15s integer, see
+        // fixed-enum snap — Kling's own clamp (3-15s integer, see
         // generateKlingClip) can round the requested value too, so the same
         // real-vs-requested distinction still applies.
         console.log(`  [DIAGNOSTIC] frame ${i}: presetKey="${presetKey}" revealEngine="${frame.revealEngine}" endMotion(final)="${endMotion}" isKlingEndMotion=${isKlingEndMotion} KLING_MOTION_TEMPLATES_has_key=${Object.prototype.hasOwnProperty.call(KLING_MOTION_TEMPLATES, endMotion)} total_KLING_keys=${Object.keys(KLING_MOTION_TEMPLATES).length}`);
