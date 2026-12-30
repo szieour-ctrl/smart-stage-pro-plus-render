@@ -87,6 +87,12 @@ async function verifyClipDuration(jobId, label, clipPath, expectedDuration) {
   }
 }
 
+// What the site is told about an AI Motion reveal, in the same shape as a standalone AI Motion frame.
+const revealOutcome = (frame, i, aiDelivered) => ({
+  sequenceOrder: frame.sequenceOrder !== undefined ? frame.sequenceOrder : i,
+  outcome: aiDelivered ? "kling" : "ken_burns_fallback",
+});
+
 async function processRenderJob(job) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `job-${job.jobId}-`));
 
@@ -585,6 +591,7 @@ async function processRenderJob(job) {
         // also make verifyClipDuration fire a false [PADDING MISMATCH] on
         // every single Kling reveal clip.
         let continuationResult;
+        let aiDelivered = false;   // set once a real AI clip is in the scene
         let actualContinuationDuration = continuationDuration;
         const isKlingEndMotion = !!KLING_MOTION_TEMPLATES[endMotion];
         // FULL KLING REVERT (Sep 10, 2026) — this branch previously called
@@ -610,6 +617,7 @@ async function processRenderJob(job) {
               job.jobId
             );
             continuationResult = klingResult;
+            aiDelivered = true;
             actualContinuationDuration = klingResult.klingDuration;
             if (cleanMode && frame.badgePngPath) {
               const badgedPath = await overlayBadgeOnClip(klingResult.path, frame.badgePngPath, workDir, `kling_reveal_badged_${i}.mp4`, false);
@@ -648,6 +656,8 @@ async function processRenderJob(job) {
           actualContinuationDuration
         );
         carryZoom = 1.0; // reset after a reveal beat
+        // An AI Motion reveal that ended up as Ken Burns is reported like any other fallback, so its Images are returned.
+        if (frame.revealEngine === "kling") klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
         verticalSpecs[i] = {
           kind: "reveal", presetKey, openerMotion: preset.openerMotion,
           endMotion, continuationDuration: actualContinuationDuration,
@@ -670,6 +680,8 @@ async function processRenderJob(job) {
         clipPath = result.path;
         carryZoom = result.endingZoom;
         verticalSpecs[i] = { kind: "kb" };
+        // An AI Motion reveal whose Original could not be loaded renders as a plain Ken Burns scene.
+        if (frame.useRevealEffect && frame.revealEngine === "kling") klingFrameOutcomes.push(revealOutcome(frame, i, false));
 
         // Kling frames are deliberately excluded from this check — Kling's
         // own returned duration routinely differs from what was requested
