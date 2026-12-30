@@ -3,6 +3,13 @@
 const https = require("https");
 const fs = require("fs");
 const path = require("path");
+const { textForVoice } = require("./narrationGen");
+
+// The closing "This is <street>." reaches the voice with the house number said as people say it; script and captions keep the digits.
+const forVoice = (line) => {
+  const m = line.match(/This is (\d+\s[^.]*)\./);
+  return textForVoice(line, m && m[1]);
+};
 
 function elevenLabs({ text, voiceId, apiKey }) {
   const body = JSON.stringify({ text, model_id: "eleven_v4" });
@@ -62,7 +69,7 @@ async function recordLines({ lines, voiceId, apiKey, workDir, probe, request = e
       out.push({ id: l.id, audioPath: null, seconds: 0, cueAt: null });
       continue;
     }
-    const answer = await request({ text: l.line, voiceId, apiKey });
+    const answer = await request({ text: forVoice(l.line), voiceId, apiKey });
     const audioPath = path.join(workDir, `line_${String(i).padStart(2, "0")}.mp3`);
     fs.writeFileSync(audioPath, Buffer.from(answer.audio_base64, "base64"));
     const seconds = await probe(audioPath);
