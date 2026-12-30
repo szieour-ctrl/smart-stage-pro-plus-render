@@ -19,6 +19,8 @@ const SHUTTERS = {
   pull_back_wide: "two_blade", fireplace_flicker: "vertical", water_motion: "side", outdoor_breeze: "flash",
 };
 const WIPES = { classic_reveal: "right_left", luxury_drift: "bloom", cinematic_reveal: "smooth_left" };
+// Clip-to-photo transitions, taken in turn so neighboring AI scenes differ.
+const HANDOVERS = ["zoom", "swipe", "defocus", "lift"];
 const SECOND_IMAGE = new Set(["orbit_arc", "pan_zoom_reveal", "rack_focus"]);
 
 // The preset this frame gets, or null when it renders the way it always has.
@@ -34,14 +36,14 @@ const sceneSeconds = (frame) =>
 
 // ── SCENE LENGTHS (the Crete Island storyboard, Dec 30) ──
 // Opening, closing, Room Reveal, AI Motion and a main room's first view 7 s; kitchen and bath 6 s;
-// another view of the room just shown, and utility spaces, 5 s. Hero Shots stay at 4 s.
+// another view of the room just shown, utility spaces and Hero Shots 5 s.
 const LONG_ROOMS = new Set(["exterior", "living", "dining", "bedroom"]);
 const SHORT_WIDE = new Set(["kitchen", "bathroom"]);
 function setSceneLengths(job, frames) {
   if (job.demoMotion !== true) return;
   let previousRoom = null;
   frames.forEach((frame, i) => {
-    if (frame.isHeroShot) return;
+    if (frame.isHeroShot) { frame.sceneBaseSeconds = frame.durationSeconds = 5; return; }
     const reveal = !!(frame.useRevealEffect && frame.isBeforeAfter);
     const edge = i === 0 || i === frames.length - 1;
     const room = frame.roomType || "default";
@@ -129,7 +131,7 @@ async function findFeatures(frames, apiKey, identify = identifyFeatures) {
   return found;
 }
 
-function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }) {
+function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, turn = 0 }) {
   const pair = !!(frame.isBeforeAfter && frame.beforeLocalPath);
   const recomposed = !!clipPath && SECOND_IMAGE.has(preset);
   // Without clean copies the enhanced badge is already part of the photo.
@@ -147,6 +149,7 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }
       original_tag: pair,
       // These clips do not begin on the plain photo, so no camera move runs ahead of them.
       open_on_clip: preset === "rack_focus" || preset === "pull_back_wide",
+      handover: HANDOVERS[turn % HANDOVERS.length],
       shutter: SHUTTERS[preset],
       shutter_out: !isLast,
       shutter_tail: tailSeconds(frame, isLast),
@@ -161,4 +164,4 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { presetFor, sceneSeconds, clipSeconds, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };
+module.exports = { presetFor, sceneSeconds, clipSeconds, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE };

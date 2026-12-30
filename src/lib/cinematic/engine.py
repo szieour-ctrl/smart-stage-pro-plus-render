@@ -194,3 +194,36 @@ def radial_handover(outgoing, incoming, u, strength=0.8, samples=8, span=1 / 14)
         img, depth = (outgoing, v) if v <= 0.5 else (incoming, 1 - v)
         cv2.accumulate(_zoom(img, 1 + strength * (depth / 0.5) ** 3), acc)
     return cv2.convertScaleAbs(acc, alpha=1 / samples)
+
+
+def whip(outgoing, incoming, u, axis=1, sign=1, samples=16):
+    """Fast pan from one picture to the next with motion blur. axis 1 = sideways, 0 = up and down."""
+    h, w = outgoing.shape[:2]
+    size = w if axis else h
+    strip = np.concatenate([outgoing, incoming] if sign > 0 else [incoming, outgoing], axis=axis)
+    acc = np.zeros(outgoing.shape, np.float32)
+    for k in range(samples):
+        v = _smooth(clamp01(u + (k / (samples - 1) - 0.5) / 10))
+        off = v * size if sign > 0 else size - v * size
+        m = np.float32([[1, 0, -off * axis], [0, 1, -off * (1 - axis)]])
+        cv2.accumulate(cv2.warpAffine(strip, m, (w, h), borderMode=cv2.BORDER_REFLECT), acc)
+    return cv2.convertScaleAbs(acc, alpha=1 / samples)
+
+
+def defocus(outgoing, incoming, u):
+    """Soften, change picture while soft, sharpen."""
+    soft = float(np.sin(np.pi * clamp01(u)) ** 2)
+    mix = float(_smooth(clamp01((u - 0.35) / 0.3)))
+    frame = cv2.addWeighted(outgoing, 1 - mix, incoming, mix, 0)
+    if soft > 0.002:
+        frame = cv2.convertScaleAbs(cv2.GaussianBlur(frame, (0, 0), 34 * soft * frame.shape[1] / 1920), alpha=1 + 0.1 * soft)
+    return frame
+
+
+# How an AI clip hands over to the still photo: name -> (seconds, function)
+HANDOVERS = {
+    "zoom": (0.47, lambda a, b, u: radial_handover(a, b, u)),
+    "swipe": (0.45, lambda a, b, u: whip(a, b, u, 1, -1)),
+    "defocus": (0.8, defocus),
+    "lift": (0.45, lambda a, b, u: whip(a, b, u, 0, 1)),
+}

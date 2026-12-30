@@ -405,6 +405,7 @@ async function processRenderJob(job) {
       if (preset) {
         const scene = {
           preset, frame, cleanMode, seen: sceneFeatures.get(i), isFirst: i === 0, isLast: i === localFrames.length - 1,
+          turn: presetFrames.findIndex((p) => p.i === i),
         };
         let aiDelivered = false;
         try {

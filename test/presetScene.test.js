@@ -73,12 +73,12 @@ test("narration padding covers the cross-fade; unnarrated scenes get their own t
 
 test("demo scene lengths reproduce the Crete Island storyboard", () => {
   const f = (roomType, more = {}) => ({ roomType, ...more });
-  const hero = () => f("kitchen", { isHeroShot: true, durationSeconds: 4 });
+  const hero = () => f("kitchen", { isHeroShot: true, durationSeconds: 4 }); // the builder still sends 4
   const reveal = { useRevealEffect: true, isBeforeAfter: true };
   const frames = [f("exterior"), f("living", { useAiMotion: true }), hero(), f("kitchen"), hero(), f("dining"), hero(),
     f("bedroom"), f("bedroom"), f("bathroom"), f("flex", reveal), f("default"), f("flex", reveal), f("exterior", { useAiMotion: true }), f("exterior")];
   P.setSceneLengths({ demoMotion: true }, frames);
-  assert.deepStrictEqual(frames.map((x) => x.sceneBaseSeconds || x.durationSeconds), [7, 7, 4, 6, 4, 7, 4, 7, 5, 6, 7, 5, 7, 7, 7]);
+  assert.deepStrictEqual(frames.map((x) => x.sceneBaseSeconds || x.durationSeconds), [7, 7, 5, 6, 5, 7, 5, 7, 5, 6, 7, 5, 7, 7, 7]);
   const live = [f("kitchen")];
   P.setSceneLengths({}, live);
   assert.deepStrictEqual(live, [f("kitchen")]);

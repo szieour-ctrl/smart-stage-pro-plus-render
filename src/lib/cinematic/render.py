@@ -21,7 +21,6 @@ import styles as S  # noqa: E402
 from label import FILES, Label  # noqa: E402
 
 OPEN_FRAMES = 5
-HANDOVER_SECONDS = 0.47
 
 
 def _read(path):
@@ -115,13 +114,21 @@ def scene_frames(scene, fps, ow, oh):
     if pair and scene.get("reveal"):  # the subscriber's Room Reveal style; the Original holds 1.5 s
         wipe = (scene["reveal"], 1.5, 0.6, False)
     wipes = E.Wipes(ow, oh, light)
+    handover = scene.get("handover") or "zoom"
+    handover_seconds, hand_over = E.HANDOVERS[handover]
+    if clip and handover != "zoom":
+        # No zoom ramp: the transition lands on its picture, which then only drifts.
+        a = features[0]
+        start = S.FULL if handover == "lift" else a
+        end = (0.5, 0.5, 1.07) if handover == "lift" else (a[0], a[1], a[2] * 1.06)
+        segments = [(2.3, end, "linear", True)]
 
     lead, pre = 0.0, 0.0  # seconds before the camera segments begin; camera move ahead of the AI clip
     cue = scene.get("cue_seconds")
     if clip:
         lead = S.AI_SECONDS + (wipe[1] + wipe[2] if wipe else 0.0)
         extra = seconds - max(S.STYLES[style][0], lead + sum(x[0] for x in segments) + S.SHUTTER_SECONDS)
-        ramp = segments[0][0]  # the move from the clip onto the feature
+        ramp = segments[0][0] if handover == "zoom" else 0.0  # the move from the clip onto the feature
         wanted = extra * 0.5 if cue is None else cue - lead - ramp
         if extra > 0.5 and not scene.get("open_on_clip"):
             pre = min(max(wanted, 0.0), extra)
@@ -158,9 +165,9 @@ def scene_frames(scene, fps, ow, oh):
         if clip:
             # the clip's last frame ramps into the full-resolution photo, then on to the feature
             frame = E.moving(after, keys, local, fps, ow, oh)
-            u = local / HANDOVER_SECONDS
+            u = local / handover_seconds
             if u < 1:
-                frame = E.radial_handover(clip.at(S.AI_SECONDS), frame, u)
+                frame = hand_over(clip.at(S.AI_SECONDS), frame, u)
             yield frame, True
             continue
         if not wipe:
