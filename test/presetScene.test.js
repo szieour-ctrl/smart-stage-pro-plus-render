@@ -63,22 +63,34 @@ test("the second image is requested with the shared secret and awaited", async (
   assert.match(url, /smart-stage-finals\/motion-angles\/[0-9a-f]{32}\.png$/);
 });
 
-test("narration padding covers the cross-fade; unnarrated scenes get their own tail", () => {
-  const r = (n) => Math.round(n * 10) / 10;
-  const narrated = { narrationClipPaddingSeconds: 0.8 };
-  assert.strictEqual(r(P.clipSeconds(narrated, false)), 7.8);
-  assert.strictEqual(r(P.clipSeconds({}, false)), 7.6);
+test("a near-cut after the shutter leaves each scene on screen as long as before", () => {
+  const narrated = { sceneBaseSeconds: 7, narrationClipPaddingSeconds: 0.8 };
+  assert.strictEqual(P.clipSeconds(narrated, false), 7.3); // 7.2 on screen
+  assert.strictEqual(P.clipSeconds({}, false), 6.5);
   assert.strictEqual(P.clipSeconds({}, true), 7);
+  assert.strictEqual(Math.round(P.verticalSeconds(narrated, false) * 10) / 10, 7.8);
+});
+
+test("the join is a near-cut only where a demo scene asks for it", () => {
+  const { computeClipTimeline } = require("../src/lib/assemble");
+  assert.deepStrictEqual(computeClipTimeline([6, 6, 6]).map((t) => Math.round(t.startTime * 10) / 10), [0, 5.4, 10.8]);
+  assert.deepStrictEqual(computeClipTimeline([6, 6, 6], [true]).map((t) => Math.round(t.startTime * 10) / 10), [0, 5.9, 11.3]);
 });
 
 test("demo scene lengths reproduce the Crete Island storyboard", () => {
   const f = (roomType, more = {}) => ({ roomType, ...more });
   const hero = () => f("kitchen", { isHeroShot: true, durationSeconds: 4 }); // the builder still sends 4
-  const reveal = { useRevealEffect: true, isBeforeAfter: true };
+  const reveal = { useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "before.jpg", revealPreset: "classic_reveal" };
   const frames = [f("exterior"), f("living", { useAiMotion: true }), hero(), f("kitchen"), hero(), f("dining"), hero(),
     f("bedroom"), f("bedroom"), f("bathroom"), f("flex", reveal), f("default"), f("flex", reveal), f("exterior", { useAiMotion: true }), f("exterior")];
   P.setSceneLengths({ demoMotion: true }, frames);
   assert.deepStrictEqual(frames.map((x) => x.sceneBaseSeconds || x.durationSeconds), [7, 7, 5, 6, 5, 7, 5, 7, 5, 6, 7, 5, 7, 7, 7]);
+  assert.strictEqual(frames[0].sceneStyle, "four_move");
+  assert.strictEqual(frames[9].sceneStyle, "bloom");
+  assert.strictEqual(frames[1].sceneStyle, undefined); // AI Motion keeps the AI scene
+  const reveals = [f("exterior"), ...[1, 2, 3, 4, 5].map(() => f("flex", reveal)), f("flex", { ...reveal, revealPreset: "luxury_drift" }), f("exterior")];
+  P.setSceneLengths({ demoMotion: true }, reveals);
+  assert.deepStrictEqual(reveals.slice(1, 7).map((x) => x.sceneStyle), ["kb_zoom", "split_open", "half_half", "diagonal_snap", "wipe_zoom", "bloom"]);
   const live = [f("kitchen")];
   P.setSceneLengths({}, live);
   assert.deepStrictEqual(live, [f("kitchen")]);

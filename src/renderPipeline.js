@@ -341,6 +341,8 @@ async function processRenderJob(job) {
 
     const clipPaths = [];
     let carryZoom = 1.0; // tracks ending zoom of the previous clip for continuity
+    const cutAfter = [];  // demo scenes that end on a shutter are joined by a near-cut
+    let shutterIn = null; // the look the next demo scene opens with
 
     // Tracks, per Kling-requested frame, whether it actually rendered via
     // Kling or silently fell back to Ken Burns. sequenceOrder is passed
@@ -384,7 +386,8 @@ async function processRenderJob(job) {
     const pendingKling = new Map();
     // Demo AI Motions render as preset scenes (lib/presetScene.js); everything else is unchanged.
     const presetFrames = localFrames.map((frame, i) => ({ i, frame, preset: presetScene.presetFor(job, frame) })).filter((p) => p.preset);
-    const sceneFeatures = await presetScene.findFeatures(presetFrames, process.env.ANTHROPIC_API_KEY);
+    const styledFrames = localFrames.map((frame, i) => ({ i, frame })).filter((p) => p.frame.sceneStyle);
+    const sceneFeatures = await presetScene.findFeatures([...presetFrames, ...styledFrames], process.env.ANTHROPIC_API_KEY);
     presetFrames.forEach(({ i, frame, preset }) => {
       const pending = presetScene.startClip(preset, frame, workDir);
       pending.catch(() => {}); // handled when the loop awaits it
@@ -402,19 +405,19 @@ async function processRenderJob(job) {
       let clipPath;
       const preset = presetScene.presetFor(job, frame);
 
-      if (preset) {
+      if (preset || frame.sceneStyle) {
         const scene = {
           preset, frame, cleanMode, seen: sceneFeatures.get(i), isFirst: i === 0, isLast: i === localFrames.length - 1,
-          turn: presetFrames.findIndex((p) => p.i === i),
+          turn: presetFrames.findIndex((p) => p.i === i), shutterIn,
         };
         let aiDelivered = false;
         try {
-          const aiClip = await pendingKling.get(i);
+          const aiClip = preset ? await pendingKling.get(i) : null;
           clipPath = await presetScene.renderScene({ ...scene, clipPath: aiClip }, workDir, i);
-          aiDelivered = true;
+          aiDelivered = !!aiClip;
         } catch (err) {
           // No AI clip: the same scene with camera moves only, and the Images are returned.
-          console.error(`  [${job.jobId}] [PresetScene] "${preset}" AI clip failed, using camera moves: ${err.message}`);
+          console.error(`  [${job.jobId}] [PresetScene] "${preset || frame.sceneStyle}" scene failed, using camera moves: ${err.message}`);
           try {
             clipPath = await presetScene.renderScene({ ...scene, clipPath: null }, workDir, i);
           } catch (inner) {
@@ -424,17 +427,19 @@ async function processRenderJob(job) {
           }
         }
         carryZoom = 1.0;
-        klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
+        cutAfter[i] = !scene.isLast;
+        if (preset) klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
         const seconds = presetScene.clipSeconds(frame, scene.isLast);
-        frame.durationSeconds = seconds; // the 9:16 Ken Burns version matches the scene length
-        verticalSpecs[i] = frame.isBeforeAfter && frame.beforeLocalPath
+        const tall = presetScene.verticalSeconds(frame, scene.isLast); // read before durationSeconds changes
+        frame.durationSeconds = tall; // the 9:16 Ken Burns version stays on screen as long as this scene
+        verticalSpecs[i] = frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
           ? {
               kind: "reveal", presetKey: REVEAL_PRESETS[frame.revealPreset] ? frame.revealPreset : "classic_reveal",
               openerMotion: REVEAL_PRESETS[frame.revealPreset]?.openerMotion || REVEAL_PRESETS.classic_reveal.openerMotion,
-              endMotion: "push_in", continuationDuration: seconds - REVEAL_OPENER_DURATION + REVEAL_WIPE_DURATION,
+              endMotion: "push_in", continuationDuration: tall - REVEAL_OPENER_DURATION + REVEAL_WIPE_DURATION,
             }
           : { kind: "kb" };
-        if (job.wantsNarration) await verifyClipDuration(job.jobId, `frame ${i} (preset scene, ${preset})`, clipPath, seconds);
+        if (job.wantsNarration) await verifyClipDuration(job.jobId, `frame ${i} (${preset || frame.sceneStyle} scene)`, clipPath, seconds);
       } else if (frame.useAiMotion) {
         // Premium AI motion via Kling — interior requires both vacant+staged
         // URLs (enforced inside klingMotion.js), exterior allows single or
@@ -741,6 +746,7 @@ async function processRenderJob(job) {
         }
       }
       clipPaths.push(clipPath);
+      shutterIn = cutAfter[i] ? presetScene.shutterFor(preset, frame) : null;
       vRendererForAbort = vRenderer;
       if (vRenderer) vRenderer.enqueue(i, verticalSpecs[i] || { kind: "kb" });
     }
@@ -761,7 +767,7 @@ async function processRenderJob(job) {
     if (job.wantsNarration) {
       try {
         const realDurations = await Promise.all(clipPaths.map(probeDuration));
-        const timeline = computeClipTimeline(realDurations);
+        const timeline = computeClipTimeline(realDurations, cutAfter);
 
         // FIX (July 14, 2026 — real test failure): was Promise.all,
         // unbounded — see assemble.js's mapWithConcurrencyLimit header
@@ -871,7 +877,7 @@ async function processRenderJob(job) {
 
     const pass1Formats = nativeVertical ? wantFormats.filter((f) => f !== "9x16") : wantFormats;
     const pass1Promise = pass1Formats.length > 0
-      ? assembleVideo({ clipPaths, musicPath, narrationSegments, formats: pass1Formats, workDir, closingCard, endOverlay: endOverlay16, altEndOverlay: altEndOverlay16 })
+      ? assembleVideo({ clipPaths, cutAfter, musicPath, narrationSegments, formats: pass1Formats, workDir, closingCard, endOverlay: endOverlay16, altEndOverlay: altEndOverlay16 })
       : Promise.resolve({});
     const pass2Promise = nativeVertical
       ? (async () => {

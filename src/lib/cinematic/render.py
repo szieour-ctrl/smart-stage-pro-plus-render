@@ -113,6 +113,8 @@ def scene_frames(scene, fps, ow, oh):
     start, segments, wipe = S.build(style, pair, features, scene.get("direction", 1), light)
     if pair and scene.get("reveal"):  # the subscriber's Room Reveal style; the Original holds 1.5 s
         wipe = (scene["reveal"], 1.5, 0.6, False)
+    elif wipe and scene.get("reveal_hold"):  # the style's own wipe, after the same hold
+        wipe = (wipe[0], scene["reveal_hold"], wipe[2], wipe[3])
     wipes = E.Wipes(ow, oh, light)
     handover = scene.get("handover") or "zoom"
     handover_seconds, hand_over = E.HANDOVERS[handover]
@@ -215,22 +217,14 @@ def render(plan, out):
                 if left < close_frames and (n < len(scenes) - 1 or scene.get("shutter_out")):
                     u = E.clamp01((close_frames - left) / close_frames)
                     frame = E.shutter(frame, looks[n], u * u * (3 - 2 * u), False)
-                elif n > 0 and i < OPEN_FRAMES:
+                elif (n > 0 or scene.get("shutter_in")) and i < OPEN_FRAMES:
                     u = 1 - (i + 1) / (OPEN_FRAMES + 1)
-                    frame = E.shutter(frame, looks[n - 1], u * u * (3 - 2 * u), True)
+                    frame = E.shutter(frame, scene.get("shutter_in") or looks[n - 1], u * u * (3 - 2 * u), True)
                 if enhanced and kind != "none":
                     frame = labels[kind](frame)
                 elif not enhanced and scene.get("original_tag"):
                     frame = original_tag(frame, E.clamp01((i + 1) / (0.4 * fps)))
                 ff.stdin.write(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
-                total += 1
-            # Held closed, so a cross-fade added at assembly uses these frames and not the shutter itself.
-            tail = int(round(float(scene.get("shutter_tail") or 0) * fps))
-            for _ in range(tail):
-                closed = E.shutter(frame, looks[n], 1.0, False)
-                if enhanced and kind != "none":
-                    closed = labels[kind](closed)
-                ff.stdin.write(cv2.cvtColor(closed, cv2.COLOR_BGR2RGB).tobytes())
                 total += 1
             report.append({"style": scene["style"], "frames": count, "shutter": looks[n] if n < len(scenes) - 1 else None})
     except BaseException:

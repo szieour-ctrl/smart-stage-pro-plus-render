@@ -8,6 +8,9 @@ const { badgeGeometry } = require("./badgeAssets");
 const { compositeEndCard } = require("./reelOverlay");
 
 const CROSSFADE_DURATION = 0.6; // seconds between clips
+const CUT_DURATION = 0.1;       // after a scene that ends on a shutter: a blink, not a dissolve
+// Transition after clip i. cutAfter is only set by demo prototype scenes; every other job cross-fades.
+const fadeAfter = (cutAfter, i) => (cutAfter && cutAfter[i] ? CUT_DURATION : CROSSFADE_DURATION);
 
 // ── CONCURRENCY-LIMITED MAP (July 14, 2026 — real test failure) ────────
 // Two separate real failures in the same render (a narration frame
@@ -195,12 +198,12 @@ function probeFps(clipPath) {
 // frame from and to place a narration segment at. Single source of
 // truth — concatenateClips now calls this instead of recomputing the
 // same math a second time in a way that could drift out of sync with it.
-function computeClipTimeline(durations) {
+function computeClipTimeline(durations, cutAfter) {
   const timeline = [];
   let cumulativeStart = 0;
   for (let i = 0; i < durations.length; i++) {
     timeline.push({ startTime: Math.max(0, cumulativeStart), duration: durations[i] });
-    cumulativeStart += durations[i] - CROSSFADE_DURATION;
+    cumulativeStart += durations[i] - fadeAfter(cutAfter, i);
   }
   return timeline;
 }
@@ -236,7 +239,7 @@ function extractMidpointFrame(clipPath, duration, workDir, index) {
 // regardless of how many ffmpeg invocations it takes to get there —
 // which matters because computeClipTimeline() (used separately, for
 // narration placement in renderPipeline.js) assumes that consistency.
-function xfadeChain(paths, durations, workDir, outputName) {
+function xfadeChain(paths, durations, workDir, outputName, cutAfter = []) {
   if (paths.length === 1) return Promise.resolve(paths[0]);
 
   return new Promise((resolve, reject) => {
@@ -246,16 +249,16 @@ function xfadeChain(paths, durations, workDir, outputName) {
 
     let filterParts = [];
     let lastLabel = "0:v";
-    let cumulativeOffset = durations[0] - CROSSFADE_DURATION;
+    let cumulativeOffset = durations[0] - fadeAfter(cutAfter, 0);
 
     for (let i = 1; i < paths.length; i++) {
       const nextLabel = `${i}:v`;
       const outLabel = i === paths.length - 1 ? "outv" : `v${i}`;
       filterParts.push(
-        `[${lastLabel}][${nextLabel}]xfade=transition=fade:duration=${CROSSFADE_DURATION}:offset=${Math.max(0, cumulativeOffset).toFixed(2)}[${outLabel}]`
+        `[${lastLabel}][${nextLabel}]xfade=transition=fade:duration=${fadeAfter(cutAfter, i - 1)}:offset=${Math.max(0, cumulativeOffset).toFixed(2)}[${outLabel}]`
       );
       lastLabel = outLabel;
-      cumulativeOffset += durations[i] - CROSSFADE_DURATION;
+      cumulativeOffset += durations[i] - fadeAfter(cutAfter, i);
     }
 
     // NEW (July 15, 2026 — real render hang, 32+ minutes of total
@@ -347,7 +350,7 @@ function xfadeChain(paths, durations, workDir, outputName) {
 const XFADE_BATCH_SIZE = 3;
 
 // ── CONCATENATE CLIPS (batched) ───────────────────────────────────────
-async function concatenateClips(clipPaths, workDir, canvas) {
+async function concatenateClips(clipPaths, workDir, canvas, cutAfter = []) {
   // NEW — normalize every clip BEFORE the single-clip early-return check
   // too. A single Kling clip still needs to end up at a known, consistent
   // resolution/fps/pixel format for mixAudio()/renderFormat() downstream,
@@ -367,7 +370,7 @@ async function concatenateClips(clipPaths, workDir, canvas) {
 
   // Small jobs: one chain, same as before, no behavior change.
   if (normalizedPaths.length <= XFADE_BATCH_SIZE) {
-    return xfadeChain(normalizedPaths, durations, workDir, "concatenated.mp4");
+    return xfadeChain(normalizedPaths, durations, workDir, "concatenated.mp4", cutAfter);
   }
 
   // Large jobs: divide-and-conquer. Chain each batch of XFADE_BATCH_SIZE
@@ -393,6 +396,7 @@ async function concatenateClips(clipPaths, workDir, canvas) {
   // trade for a step that's failed twice in production.
   let currentPaths = normalizedPaths;
   let currentDurations = durations;
+  let currentCuts = normalizedPaths.map((_, i) => !!cutAfter[i]);
   let round = 0;
 
   while (currentPaths.length > 1) {
@@ -401,13 +405,14 @@ async function concatenateClips(clipPaths, workDir, canvas) {
       batches.push({
         paths: currentPaths.slice(i, i + XFADE_BATCH_SIZE),
         durations: currentDurations.slice(i, i + XFADE_BATCH_SIZE),
+        cuts: currentCuts.slice(i, i + XFADE_BATCH_SIZE),
       });
     }
 
     const batchOutputs = [];
     for (let i = 0; i < batches.length; i++) {
       console.log(`[concatenateClips] Round ${round}, batch ${i}/${batches.length - 1} starting (${batches[i].paths.length} clips)...`);
-      const out = await xfadeChain(batches[i].paths, batches[i].durations, workDir, `concat_r${round}_${i}.mp4`);
+      const out = await xfadeChain(batches[i].paths, batches[i].durations, workDir, `concat_r${round}_${i}.mp4`, batches[i].cuts);
       console.log(`[concatenateClips] Round ${round}, batch ${i}/${batches.length - 1} done.`);
       batchOutputs.push(out);
     }
@@ -438,6 +443,7 @@ async function concatenateClips(clipPaths, workDir, canvas) {
 
     currentDurations = await Promise.all(batchOutputs.map(probeDuration));
     currentPaths = batchOutputs;
+    currentCuts = batches.map((b) => b.cuts[b.cuts.length - 1]); // the join after each batch
     round++;
   }
 
@@ -1346,9 +1352,9 @@ function appendClosingCardWithAudio(mainPath, closingCard, musicPath, workDir, o
 // from the full photo by motionRenderer.py) — the canvas is 1080x1920 end to
 // end and the final step is a plain scale/pad pass-through, NOT the legacy
 // centre-crop of a 16:9 master. Default (undefined) = exactly the old behaviour.
-async function assembleVideo({ clipPaths, musicPath, narrationSegments, formats, workDir, closingCard, nativeVertical, endOverlay, altEndOverlay }) {
+async function assembleVideo({ clipPaths, musicPath, narrationSegments, formats, workDir, closingCard, nativeVertical, endOverlay, altEndOverlay, cutAfter }) {
   const canvas = nativeVertical ? { w: 1080, h: 1920 } : undefined;
-  let concatenated = await concatenateClips(clipPaths, workDir, canvas);
+  let concatenated = await concatenateClips(clipPaths, workDir, canvas, cutAfter);
 
   // CHANGE (July 17, 2026 — see appendClosingCardWithAudio's header
   // comment above for the full reasoning): mixAudio now runs on the
