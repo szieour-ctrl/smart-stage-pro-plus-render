@@ -30,7 +30,7 @@ const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipelin
 // Reveal's AUTO-PICK path, which was rendering a hallucinated fireplace on
 // a real listing (open_plan_main hero shot, cinematic_push preset) as of
 // the Sep 10 handoff.
-const { applyKlingMotion, generateKlingClip, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES } = require("./lib/klingMotion");
+const { applyKlingMotion, generateKlingClip, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES, demoClipSeconds, isDemoAiMotion } = require("./lib/klingMotion");
 const { generateMusic } = require("./lib/musicGen");
 const { assembleVideo, overlayBadgeOnClip, buildRevealClip, REVEAL_PRESETS, REVEAL_OPENER_DURATION, REVEAL_WIPE_DURATION, REVEAL_CONTINUATION_DURATION, computeClipTimeline, extractMidpointFrame, probeDuration, mapWithConcurrencyLimit, FFMPEG_CONCURRENCY_LIMIT } = require("./lib/assemble");
 const { generateNarration, groupContiguousByRoom } = require("./lib/narrationGen");
@@ -364,7 +364,8 @@ async function processRenderJob(job) {
         // known pair silently hit the generic-default rejection and fell
         // back to Ken Burns, regardless of what preset the user selected.
         klingMotionPreset: frame.klingMotionPreset,
-        durationSeconds: resolveDuration(frame),
+        durationSeconds: job.demoMotion && isDemoAiMotion(frame.klingMotionPreset) ? demoClipSeconds(frame) : resolveDuration(frame),
+        demoMotion: job.demoMotion === true,
         customPrompt: frame.customPrompt,
         localPath: frame.localPath,
         addContinuationMotion: !!frame.addContinuationMotion,
@@ -599,7 +600,11 @@ async function processRenderJob(job) {
         if (isKlingEndMotion) {
           try {
             const klingResult = await generateKlingRevealContinuation(
-              { ...frame, continuationDurationSeconds: continuationDuration },
+              {
+                ...frame,
+                demoMotion: job.demoMotion === true,
+                continuationDurationSeconds: job.demoMotion && isDemoAiMotion(endMotion) ? demoClipSeconds(frame) : continuationDuration,
+              },
               endMotion,
               workDir,
               job.jobId
