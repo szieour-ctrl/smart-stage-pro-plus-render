@@ -85,13 +85,21 @@ test("demo scene lengths reproduce the Crete Island storyboard", () => {
     f("bedroom"), f("bedroom"), f("bathroom"), f("flex", reveal), f("default"), f("flex", reveal), f("exterior", { useAiMotion: true }), f("exterior")];
   P.setSceneLengths({ demoMotion: true }, frames);
   assert.deepStrictEqual(frames.map((x) => x.sceneBaseSeconds || x.durationSeconds), [7, 7, 5, 6, 5, 7, 5, 7, 5, 6, 7, 5, 7, 7, 7]);
-  assert.strictEqual(frames[0].sceneStyle, "four_move");
-  assert.strictEqual(frames[9].sceneStyle, "bloom");
-  assert.strictEqual(frames[1].sceneStyle, undefined); // AI Motion keeps the AI scene
-  const reveals = [f("exterior"), ...[1, 2, 3, 4, 5].map(() => f("flex", reveal)), f("flex", { ...reveal, revealPreset: "luxury_drift" }), f("exterior")];
-  P.setSceneLengths({ demoMotion: true }, reveals);
-  assert.deepStrictEqual(reveals.slice(1, 7).map((x) => x.sceneStyle), ["kb_zoom", "split_open", "half_half", "diagonal_snap", "wipe_zoom", "bloom"]);
+  assert.ok(frames.every((x) => x.sceneStyle === undefined));
   const live = [f("kitchen")];
   P.setSceneLengths({}, live);
   assert.deepStrictEqual(live, [f("kitchen")]);
+});
+
+test("a demo render keeps the motion shown on screen, including reveals", () => {
+  const frames = [
+    { roomType: "kitchen", motionPreset: "push_pan_left" },
+    { roomType: "living", motionPreset: "static" },
+    { roomType: "flex", motionPreset: "pan_right", endMotion: "float_pull_back", revealPreset: "classic_reveal", useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "b.jpg" },
+    { roomType: "exterior", isHeroShot: true, motionPreset: "soft_push_float_diagonal" },
+  ];
+  P.setSceneLengths({ demoMotion: true }, frames);
+  assert.deepStrictEqual(frames.map((x) => [x.motionPreset, x.endMotion, x.sceneStyle]), [
+    ["push_pan_left", undefined, undefined], ["static", undefined, undefined],
+    ["pan_right", "float_pull_back", undefined], ["soft_push_float_diagonal", undefined, undefined]]);
 });

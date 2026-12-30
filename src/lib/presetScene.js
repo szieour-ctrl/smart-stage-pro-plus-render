@@ -40,8 +40,6 @@ const sceneSeconds = (frame) =>
 const STYLE_SECONDS = { kb_zoom: 7, four_move: 7, split_open: 7, bloom: 6, half_half: 6, wipe_zoom: 5, diagonal_snap: 5 };
 const STYLE_SHUTTERS = { kb_zoom: "iris", four_move: "side", wipe_zoom: "vertical", split_open: "vertical", diagonal_snap: "two_blade", bloom: "iris", half_half: "side" };
 const shutterFor = (preset, frame) => SHUTTERS[preset] || STYLE_SHUTTERS[frame.sceneStyle] || "iris";
-const PLAIN_BY_SECONDS = { 7: ["kb_zoom", "split_open", "four_move"], 6: ["bloom"], 5: ["wipe_zoom", "diagonal_snap"] };
-const CLASSIC_REVEALS = ["kb_zoom", "split_open", "half_half", "diagonal_snap", "wipe_zoom"];
 
 // ── SCENE LENGTHS (the Crete Island storyboard, Dec 30) ──
 // Opening, closing, AI Motion and a main room's first view 7 s; kitchen and bath 6 s; a Room Reveal
@@ -52,8 +50,6 @@ const SHORT_WIDE = new Set(["kitchen", "bathroom"]);
 function setSceneLengths(job, frames) {
   if (job.demoMotion !== true) return;
   let previousRoom = null;
-  const turns = {};
-  const next = (list, key) => list[(turns[key] = (turns[key] ?? -1) + 1) % list.length];
   frames.forEach((frame, i) => {
     if (frame.isHeroShot) { frame.sceneBaseSeconds = frame.durationSeconds = 5; return; }
     const reveal = !!(frame.useRevealEffect && frame.isBeforeAfter && frame.beforeLocalPath);
@@ -64,19 +60,7 @@ function setSceneLengths(job, frames) {
     else if (room !== previousRoom && LONG_ROOMS.has(room)) seconds = 7;
     else if (room !== previousRoom && SHORT_WIDE.has(room)) seconds = 6;
     previousRoom = room;
-    // AI scenes (preset or transformation) have their own style; everything else gets a prototype.
-    if (!frame.useAiMotion && !presetFor(job, frame)) {
-      let style;
-      if (reveal) {
-        // Classic takes the prototype wipes in turn, Luxury is the opening circle, Cinematic the slow slide.
-        style = frame.revealPreset === "luxury_drift" ? "bloom"
-          : frame.revealPreset === "cinematic_reveal" ? "kb_zoom" : next(CLASSIC_REVEALS, "reveal");
-        seconds = edge ? SCENE_SECONDS : STYLE_SECONDS[style];
-      } else if (i === 0) style = "four_move";
-      else if (edge) style = "kb_zoom";
-      else style = next(PLAIN_BY_SECONDS[seconds], seconds);
-      frame.sceneStyle = style;
-    }
+    // The motion shown on screen is what renders. A scene style never replaces it.
     frame.sceneBaseSeconds = seconds;
     // Ken Burns scenes read durationSeconds. Transformations keep their own AI length.
     if (!reveal && !frame.useAiMotion) frame.durationSeconds = seconds;
