@@ -97,6 +97,11 @@ class Wipes:
         ow, oh, x, y = self.ow, self.oh, self.x, self.y
         if kind == "left_right":
             m = x < u * (ow + 2)
+        elif kind == "right_left":
+            m = x > ow - u * (ow + 2)
+        elif kind == "smooth_left":  # soft edge travelling right to left
+            soft = ow * 0.25
+            return np.clip((x - (ow - u * (ow + soft))) / soft, 0, 1)
         elif kind == "split":
             m = np.abs(x - ow / 2) < u * (ow / 2 + 2)
         elif kind == "diagonal":
@@ -111,6 +116,9 @@ class Wipes:
 
 
 def wipe(before, after, mask):
+    if mask.dtype != np.uint8:  # soft wipe: blend by weight
+        m = mask[..., None]
+        return (before * (1 - m) + after * m + 0.5).astype(np.uint8)
     out = before.copy()
     cv2.copyTo(after, mask, out)
     kernel = np.ones((5, 5), np.uint8)

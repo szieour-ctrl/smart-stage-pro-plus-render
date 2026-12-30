@@ -69,6 +69,18 @@ def check(scene):
         raise ValueError("unknown shutter %r" % scene.get("shutter"))
 
 
+def original_tag(frame, alpha):
+    """Black "Original" tag, top left, fading in on the before photo."""
+    scale = frame.shape[1] / 1920
+    (tw, th), _ = cv2.getTextSize("Original", cv2.FONT_HERSHEY_SIMPLEX, 1.3 * scale, max(1, int(3 * scale)))
+    pad, x, y = int(20 * scale), int(32 * scale), int(32 * scale)
+    tagged = frame.copy()
+    cv2.rectangle(tagged, (x, y), (x + tw + 2 * pad, y + th + 2 * pad), (0, 0, 0), -1)
+    cv2.putText(tagged, "Original", (x + pad, y + pad + th), cv2.FONT_HERSHEY_SIMPLEX, 1.3 * scale,
+                (255, 255, 255), max(1, int(3 * scale)), cv2.LINE_AA)
+    return cv2.addWeighted(tagged, alpha, frame, 1 - alpha, 0)
+
+
 def assign_shutters(scenes):
     """Fill in shutter looks: a style's own look first, otherwise the next of the five. Neighbours differ."""
     looks, turn, previous = [], 0, None
@@ -100,6 +112,8 @@ def scene_frames(scene, fps, ow, oh):
     features = [(f[0], f[1], min(f[2], E.zoom_limit(after, f, ow))) for f in raw]
     light = scene.get("light") or (0.5, 0.42)
     start, segments, wipe = S.build(style, pair, features, scene.get("direction", 1), light)
+    if pair and scene.get("reveal"):  # the subscriber's Room Reveal style; the Original holds 1.5 s
+        wipe = (scene["reveal"], 1.5, 0.6, False)
     wipes = E.Wipes(ow, oh, light)
 
     lead, pre = 0.0, 0.0  # seconds before the camera segments begin; camera move ahead of the AI clip
@@ -109,7 +123,7 @@ def scene_frames(scene, fps, ow, oh):
         extra = seconds - max(S.STYLES[style][0], lead + sum(x[0] for x in segments) + S.SHUTTER_SECONDS)
         ramp = segments[0][0]  # the move from the clip onto the feature
         wanted = extra * 0.5 if cue is None else cue - lead - ramp
-        if extra > 0.5:
+        if extra > 0.5 and not scene.get("open_on_clip"):
             pre = min(max(wanted, 0.0), extra)
         if pre < 0.5:
             pre = 0.0
@@ -191,7 +205,7 @@ def render(plan, out):
                 labels[kind] = Label(kind, ow, oh)
             for i, (frame, enhanced) in enumerate(scene_frames(scene, fps, ow, oh)):
                 left = count - 1 - i
-                if left < close_frames and n < len(scenes) - 1:
+                if left < close_frames and (n < len(scenes) - 1 or scene.get("shutter_out")):
                     u = E.clamp01((close_frames - left) / close_frames)
                     frame = E.shutter(frame, looks[n], u * u * (3 - 2 * u), False)
                 elif n > 0 and i < OPEN_FRAMES:
@@ -199,6 +213,8 @@ def render(plan, out):
                     frame = E.shutter(frame, looks[n - 1], u * u * (3 - 2 * u), True)
                 if enhanced and kind != "none":
                     frame = labels[kind](frame)
+                elif not enhanced and scene.get("original_tag"):
+                    frame = original_tag(frame, E.clamp01((i + 1) / (0.4 * fps)))
                 ff.stdin.write(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
                 total += 1
             report.append({"style": scene["style"], "frames": count, "shutter": looks[n] if n < len(scenes) - 1 else None})

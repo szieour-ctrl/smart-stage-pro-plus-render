@@ -1,0 +1,64 @@
+// AI Motion preset scenes (demo build). No network: the second image and vision calls are stubbed.
+const test = require("node:test");
+const assert = require("node:assert");
+const P = require("../src/lib/presetScene");
+const { DEMO_MOTION_TEMPLATES } = require("../src/lib/klingMotion");
+
+const job = { demoMotion: true };
+const frame = { remoteImageUrl: "https://x/photo.jpg", roomType: "kitchen", localPath: "/tmp/p.jpg" };
+
+test("every demo AI Motion is a preset with its own shutter", () => {
+  assert.strictEqual(Object.keys(DEMO_MOTION_TEMPLATES).length, 16);
+  for (const key of Object.keys(DEMO_MOTION_TEMPLATES)) assert.ok(P.SHUTTERS[key], key);
+});
+
+test("only demo jobs get preset scenes, standalone or as a Room Reveal continuation", () => {
+  const standalone = { useAiMotion: true, klingMotionPreset: "crane_up" };
+  const reveal = { useRevealEffect: true, revealEngine: "kling", endMotion: "orbit_arc" };
+  assert.strictEqual(P.presetFor(job, standalone), "crane_up");
+  assert.strictEqual(P.presetFor(job, reveal), "orbit_arc");
+  assert.strictEqual(P.presetFor({}, standalone), null);
+  assert.strictEqual(P.presetFor(job, { useAiMotion: true, klingMotionPreset: "day_to_twilight" }), null);
+  assert.strictEqual(P.presetFor(job, { useRevealEffect: true, revealEngine: "ken_burns", endMotion: "push_in" }), null);
+});
+
+test("narration padding lengthens the scene, not the clip", async () => {
+  const padded = { ...frame, introOutroPaddingSeconds: 17, narrationClipPaddingSeconds: 0.8 };
+  assert.strictEqual(P.sceneSeconds(frame), 7);
+  assert.strictEqual(Math.round(P.sceneSeconds(padded) * 10) / 10, 24.8);
+  assert.strictEqual((await P.clipRequest("crane_up", padded)).durationSeconds, 3);
+});
+
+test("two-image motions place the Flare frame at the right end", async () => {
+  const made = async () => "https://x/flare.png";
+  const rack = await P.clipRequest("rack_focus", frame, made);
+  assert.deepStrictEqual([rack.imageUrl, rack.endImageUrl], ["https://x/flare.png", frame.remoteImageUrl]);
+  for (const preset of ["orbit_arc", "pan_zoom_reveal"]) {
+    const r = await P.clipRequest(preset, frame, made);
+    assert.deepStrictEqual([r.imageUrl, r.endImageUrl], [frame.remoteImageUrl, "https://x/flare.png"]);
+  }
+  const single = await P.clipRequest("cinematic_push", frame, async () => assert.fail("no second image"));
+  assert.strictEqual(single.endImageUrl, undefined);
+});
+
+test("the plan carries Room Reveal, badge and shutter", () => {
+  const pair = { ...frame, isBeforeAfter: true, beforeLocalPath: "/tmp/b.jpg", revealPreset: "luxury_drift", badgePngPath: "/tmp/x.png" };
+  const s = P.scenePlan({ preset: "orbit_arc", frame: pair, clipPath: "/tmp/c.mp4", cleanMode: true, isLast: false }).scenes[0];
+  assert.deepStrictEqual([s.style, s.reveal, s.disclosure, s.shutter, s.shutter_out], ["ai_zoom", "bloom", "enhanced_recomposed", "iris", true]);
+  const plain = P.scenePlan({ preset: "crane_up", frame, clipPath: null, cleanMode: true, isLast: true }).scenes[0];
+  assert.deepStrictEqual([plain.style, plain.reveal, plain.disclosure, plain.shutter_out], ["kb_zoom", null, "none", false]);
+});
+
+test("the second image is requested with the shared secret and awaited", async () => {
+  const calls = [];
+  let heads = 0;
+  const fetchImpl = async (url, opts) => {
+    calls.push([url, opts]);
+    return { ok: opts.method === "POST" || ++heads > 1, status: 202 };
+  };
+  const env = { VIDEO_WEBHOOK_URL: "https://site.test/.netlify/functions/video-notify", RAILWAY_SECRET: "s", S3_BUCKET_NAME: "b", S3_REGION: "r" };
+  const url = await P.secondImage("rack_focus", frame.remoteImageUrl, { fetchImpl, env, pollMs: 1 });
+  assert.strictEqual(calls[0][0], "https://site.test/.netlify/functions/motion-angle-background");
+  assert.strictEqual(calls[0][1].headers["x-railway-secret"], "s");
+  assert.match(url, /smart-stage-finals\/motion-angles\/[0-9a-f]{32}\.png$/);
+});

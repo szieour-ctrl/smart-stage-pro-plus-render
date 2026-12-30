@@ -1,0 +1,131 @@
+// AI Motion preset scenes (demo build, Dec 30, 2026): a 3 s Kling clip inside a 7 s choreographed scene
+// (Room Reveal when there is an Original, camera ramp onto a feature, hold, shutter). Narration padding
+// lengthens the scene, never the paid clip. Demo jobs only (job.demoMotion).
+const crypto = require("crypto");
+const sharp = require("sharp");
+const { DEMO_MOTION_TEMPLATES, generateKlingClip } = require("./klingMotion");
+const { renderCinematicPlan } = require("./cinematicRender");
+const { identifyFeatures } = require("./cinematicVision");
+
+const SCENE_SECONDS = 7;
+const CLIP_SECONDS = 3;
+
+// The shutter each approved preview ends on; the four without a preview take the remaining looks in turn.
+const SHUTTERS = {
+  architectural_glide: "iris", cinematic_push: "vertical", corner_to_corner_drift: "side", crane_down: "two_blade",
+  crane_up: "flash", drone_boom_up: "iris", floating_camera_drift: "vertical", luxury_drift: "side",
+  orbit_arc: "iris", pan_zoom_reveal: "side", parallax_push: "flash", rack_focus: "iris",
+  pull_back_wide: "two_blade", fireplace_flicker: "vertical", water_motion: "side", outdoor_breeze: "flash",
+};
+const WIPES = { classic_reveal: "right_left", luxury_drift: "bloom", cinematic_reveal: "smooth_left" };
+const SECOND_IMAGE = new Set(["orbit_arc", "pan_zoom_reveal", "rack_focus"]);
+
+// The preset this frame gets, or null when it renders the way it always has.
+function presetFor(job, frame) {
+  if (job.demoMotion !== true) return null;
+  const motion = frame.useAiMotion ? frame.klingMotionPreset
+    : (frame.useRevealEffect && frame.revealEngine === "kling" ? frame.endMotion : null);
+  return motion && Object.prototype.hasOwnProperty.call(DEMO_MOTION_TEMPLATES, motion) ? motion : null;
+}
+
+const sceneSeconds = (frame) =>
+  SCENE_SECONDS + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
+
+// ── SECOND FRAME (GPT Image 2.6 Flare, made by the Netlify background function) ──
+async function secondImage(preset, imageUrl, {
+  fetchImpl = fetch, env = process.env, pollMs = 5000, timeoutMs = 12 * 60 * 1000,
+} = {}) {
+  const site = new URL(env.VIDEO_WEBHOOK_URL).origin;
+  const id = crypto.randomBytes(16).toString("hex");
+  const res = await fetchImpl(`${site}/.netlify/functions/motion-angle-background`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-railway-secret": env.RAILWAY_SECRET },
+    body: JSON.stringify({ id, preset, imageUrl }),
+  });
+  if (!res.ok) throw new Error(`second image request refused (${res.status})`);
+  const url = `https://${env.S3_BUCKET_NAME}.s3.${env.S3_REGION}.amazonaws.com/smart-stage-finals/motion-angles/${id}.png`;
+  for (const until = Date.now() + timeoutMs; Date.now() < until;) {
+    await new Promise((r) => setTimeout(r, pollMs));
+    if ((await fetchImpl(url, { method: "HEAD" })).ok) return url;
+  }
+  throw new Error("second image did not arrive in time");
+}
+
+// What Kling is asked for. Rack Focus starts on the soft image and ends on the photo;
+// Orbit / Arc and Pan + Zoom start on the photo and end on the second angle.
+async function clipRequest(preset, frame, make = secondImage) {
+  const imageUrl = frame.remoteImageUrl;
+  const request = {
+    imageUrl, roomType: frame.roomType, isOpenPlan: frame.isOpenPlan, klingMotionPreset: preset,
+    durationSeconds: CLIP_SECONDS, demoMotion: true,
+  };
+  if (!SECOND_IMAGE.has(preset)) return request;
+  const made = await make(preset, imageUrl);
+  return preset === "rack_focus"
+    ? { ...request, imageUrl: made, endImageUrl: imageUrl }
+    : { ...request, endImageUrl: made };
+}
+
+async function startClip(preset, frame, workDir) {
+  return generateKlingClip(await clipRequest(preset, frame), workDir);
+}
+
+// ── FEATURES: what the camera ramps onto after the clip ──
+function framing(box, width, height) {
+  const [x, y, w, h] = box;
+  const widest = Math.min(1, (height / width) * (16 / 9));
+  const needed = Math.max(w, h * (height / width) * (16 / 9)) * 1.3;
+  const zoom = Math.min(Math.max(widest / Math.max(needed, 1e-3), 1.15), 2.2);
+  return [x + w / 2, y + h / 2, zoom];
+}
+
+// One vision call for all preset scenes. Without it the engine uses its own framings.
+async function findFeatures(frames, apiKey, identify = identifyFeatures) {
+  const found = new Map();
+  if (!frames.length || !apiKey) return found;
+  try {
+    const seen = await identify({ photos: frames.map(({ i, frame }) => ({ id: String(i), image: frame.localPath })), apiKey });
+    for (const { i, frame } of frames) {
+      const answer = seen.find((s) => s.id === String(i));
+      if (!answer || !answer.features.length) continue;
+      const { width, height } = await sharp(frame.localPath).metadata();
+      found.set(i, { features: answer.features.map((f) => framing(f.box, width, height)), light: answer.light });
+    }
+  } catch (err) {
+    console.warn(`[presetScene] feature finding failed, using default framings: ${err.message}`);
+  }
+  return found;
+}
+
+function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }) {
+  const pair = !!(frame.isBeforeAfter && frame.beforeLocalPath);
+  const recomposed = !!clipPath && SECOND_IMAGE.has(preset);
+  // Without clean copies the enhanced badge is already part of the photo.
+  const disclosure = recomposed ? "enhanced_recomposed" : (cleanMode && frame.badgePngPath ? "enhanced" : "none");
+  return {
+    fps: 30, width: 1920, height: 1080,
+    scenes: [{
+      style: clipPath ? "ai_zoom" : "kb_zoom",
+      seconds: sceneSeconds(frame),
+      image: frame.localPath,
+      original: pair ? frame.beforeLocalPath : null,
+      clip: clipPath || null,
+      disclosure,
+      reveal: pair ? (WIPES[frame.revealPreset] || WIPES.classic_reveal) : null,
+      original_tag: pair,
+      // These clips do not begin on the plain photo, so no camera move runs ahead of them.
+      open_on_clip: preset === "rack_focus" || preset === "pull_back_wide",
+      shutter: SHUTTERS[preset],
+      shutter_out: !isLast,
+      direction: isFirst ? 1 : -1,
+      ...(seen || {}),
+    }],
+  };
+}
+
+async function renderScene(args, workDir, index, render = renderCinematicPlan) {
+  const { path } = await render(scenePlan(args), workDir, `preset_scene_${index}.mp4`);
+  return path;
+}
+
+module.exports = { presetFor, sceneSeconds, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };

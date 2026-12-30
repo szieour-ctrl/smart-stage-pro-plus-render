@@ -32,6 +32,7 @@ const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipelin
 // the Sep 10 handoff.
 const { applyKlingMotion, generateKlingClip, generateKlingRevealContinuation, KLING_MOTION_TEMPLATES, demoClipSeconds, isDemoAiMotion } = require("./lib/klingMotion");
 const { generateMusic } = require("./lib/musicGen");
+const presetScene = require("./lib/presetScene");
 const { assembleVideo, overlayBadgeOnClip, buildRevealClip, REVEAL_PRESETS, REVEAL_OPENER_DURATION, REVEAL_WIPE_DURATION, REVEAL_CONTINUATION_DURATION, computeClipTimeline, extractMidpointFrame, probeDuration, mapWithConcurrencyLimit, FFMPEG_CONCURRENCY_LIMIT } = require("./lib/assemble");
 const { generateNarration, groupContiguousByRoom } = require("./lib/narrationGen");
 const { uploadToS3 } = require("./lib/s3Upload");
@@ -380,8 +381,16 @@ async function processRenderJob(job) {
       };
     };
     const pendingKling = new Map();
+    // Demo AI Motions render as preset scenes (lib/presetScene.js); everything else is unchanged.
+    const presetFrames = localFrames.map((frame, i) => ({ i, frame, preset: presetScene.presetFor(job, frame) })).filter((p) => p.preset);
+    const sceneFeatures = await presetScene.findFeatures(presetFrames, process.env.ANTHROPIC_API_KEY);
+    presetFrames.forEach(({ i, frame, preset }) => {
+      const pending = presetScene.startClip(preset, frame, workDir);
+      pending.catch(() => {}); // handled when the loop awaits it
+      pendingKling.set(i, pending);
+    });
     localFrames.forEach((frame, i) => {
-      if (!frame.useAiMotion) return;
+      if (!frame.useAiMotion || pendingKling.has(i)) return;
       const pending = generateKlingClip(klingInput(frame), workDir);
       pending.catch(() => {}); // handled when the loop awaits it
       pendingKling.set(i, pending);
@@ -390,8 +399,41 @@ async function processRenderJob(job) {
     for (let i = 0; i < localFrames.length; i++) {
       const frame = localFrames[i];
       let clipPath;
+      const preset = presetScene.presetFor(job, frame);
 
-      if (frame.useAiMotion) {
+      if (preset) {
+        const scene = {
+          preset, frame, cleanMode, seen: sceneFeatures.get(i), isFirst: i === 0, isLast: i === localFrames.length - 1,
+        };
+        let aiDelivered = false;
+        try {
+          const aiClip = await pendingKling.get(i);
+          clipPath = await presetScene.renderScene({ ...scene, clipPath: aiClip }, workDir, i);
+          aiDelivered = true;
+        } catch (err) {
+          // No AI clip: the same scene with camera moves only, and the Images are returned.
+          console.error(`  [${job.jobId}] [PresetScene] "${preset}" AI clip failed, using camera moves: ${err.message}`);
+          try {
+            clipPath = await presetScene.renderScene({ ...scene, clipPath: null }, workDir, i);
+          } catch (inner) {
+            console.error(`  [${job.jobId}] [PresetScene] scene engine failed, using Ken Burns: ${inner.message}`);
+            const kb = await applyMotionPreset({ ...frame, motionPreset: "push_in", durationSeconds: presetScene.sceneSeconds(frame) }, workDir, 1.0);
+            clipPath = kb.path;
+          }
+        }
+        carryZoom = 1.0;
+        klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
+        const seconds = presetScene.sceneSeconds(frame);
+        frame.durationSeconds = seconds; // the 9:16 Ken Burns version matches the scene length
+        verticalSpecs[i] = frame.isBeforeAfter && frame.beforeLocalPath
+          ? {
+              kind: "reveal", presetKey: REVEAL_PRESETS[frame.revealPreset] ? frame.revealPreset : "classic_reveal",
+              openerMotion: REVEAL_PRESETS[frame.revealPreset]?.openerMotion || REVEAL_PRESETS.classic_reveal.openerMotion,
+              endMotion: "push_in", continuationDuration: seconds - REVEAL_OPENER_DURATION + REVEAL_WIPE_DURATION,
+            }
+          : { kind: "kb" };
+        if (job.wantsNarration) await verifyClipDuration(job.jobId, `frame ${i} (preset scene, ${preset})`, clipPath, seconds);
+      } else if (frame.useAiMotion) {
         // Premium AI motion via Kling — interior requires both vacant+staged
         // URLs (enforced inside klingMotion.js), exterior allows single or
         // paired images. Falls back to standard Ken Burns on any failure.
