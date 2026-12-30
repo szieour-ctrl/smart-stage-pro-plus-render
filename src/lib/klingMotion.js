@@ -138,7 +138,6 @@ const SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS = new Set([
   "crane_up",
   "crane_down",
   "pull_back_wide",
-  "living_room_ambient",
   "corner_to_corner_drift",
   "pan_zoom_reveal",
 ]);
@@ -305,16 +304,16 @@ const KLING_MOTION_TEMPLATES = {
   // offers it as a Kling choice at all — same "frontend is the real gate"
   // situation as any deprecated-but-not-deleted option.
   drone_boom_up:
-    "Smooth cinematic drone boom-up camera movement, rising upward and slightly forward to reveal the full exterior and surrounding landscaping from an elevated angle, photorealistic, no distortion, house structure and architecture remain completely fixed and unchanged",
+    "Smooth cinematic drone rise, moving upward and slightly forward.",
 
   rack_focus:
-    "Cinematic rack focus shot, starting with sharp focus on a foreground detail (faucet hardware, fixture, or vignette), then smoothly shifting focus to reveal the room behind it coming into sharp clarity, soft natural depth of field transition, photorealistic, no distortion, structure and cabinetry remain fixed and unchanged",
+    "Smooth rack focus from the foreground detail to the room behind it.",
 
   fireplace_flicker:
-    "Static cinematic shot, camera locked off, with the fireplace flame flickering naturally and realistically, gentle ambient light flicker on surrounding walls, photorealistic, no distortion, room and architecture remain completely fixed and unchanged",
+    "Locked-off camera with a natural, gentle fireplace flame flicker.",
 
   water_motion:
-    "Static cinematic shot, camera locked off, with gentle natural water movement and subtle ripples across the pool surface, photorealistic, no distortion, landscaping and structure remain completely fixed and unchanged",
+    "Locked-off camera with gentle natural ripples on the water.",
 
   // ── Exterior day/twilight transitions — known-pair, like vacant→staged ─
   day_to_twilight:
@@ -344,19 +343,19 @@ const KLING_MOTION_TEMPLATES = {
   // SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS below on that basis.
 
   cinematic_push:
-    "Slow, smooth cinematic push-in camera movement toward the center of the room, gently tightening the framing on the space already shown, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, walls, and windows remain fixed and unchanged throughout the movement",
+    "Slow, smooth cinematic push-in toward the center of the room with natural parallax.",
 
   luxury_drift:
-    "Slow, elegant lateral drift camera movement gliding gently across the room from one side toward the other, refined luxury cinematic feel, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, and architecture remain fixed and undistorted throughout the movement",
+    "Slow, elegant lateral camera drift across the room with natural parallax.",
 
   floating_camera_drift:
-    "Gentle floating camera movement with subtle drift and micro-sway, as if suspended weightlessly within the room, soft breathing motion, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, and architecture remain fixed and undistorted throughout",
+    "Gentle, weightless floating camera movement with a subtle drift.",
 
   parallax_push:
-    "Cinematic push-in camera movement with layered parallax depth, foreground elements shifting slightly faster than background elements as the camera moves forward to create a sense of dimensional depth, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, and architecture remain fixed and undistorted throughout",
+    "Slow cinematic push-in with layered parallax depth.",
 
   architectural_glide:
-    "Smooth lateral glide camera movement tracking along the sightline, hallway, or open-plan sequence already visible in the photo, emphasizing architectural flow, photorealistic, no distortion, stable architecture, all visible walls, ceilings, fixtures, and furniture remain fixed and undistorted throughout",
+    "Smooth lateral camera glide along the room's sightline with natural parallax.",
 
   // ── crane_up / crane_down — Kling-quality vertical crane pair, filling a
   // real gap: Ken Burns already has tilt_up/tilt_down (pure FFmpeg vertical
@@ -366,10 +365,10 @@ const KLING_MOTION_TEMPLATES = {
   // architectural_glide above — camera moves through content already
   // visible in the photo, no invented room content.
   crane_up:
-    "Smooth cinematic crane camera movement, rising vertically while tilting slightly upward to bring the upper portion of the room already visible in the photo into clearer view — ceiling details, chandelier, ceiling fan, or high windows — photorealistic, no distortion, stable architecture, all visible fixtures, furniture, and architecture remain fixed and unchanged throughout the movement, do not reveal room area beyond what is visible in the source photo",
+    "Smooth cinematic crane rise with a slight upward tilt.",
 
   crane_down:
-    "Smooth cinematic crane camera movement, descending vertically while tilting slightly downward to bring the lower portion of the room already visible in the photo into clearer view — flooring, tilework, or a rug — photorealistic, no distortion, stable architecture, all visible fixtures, furniture, and architecture remain fixed and unchanged throughout the movement, do not reveal room area beyond what is visible in the source photo",
+    "Smooth cinematic crane descent with a slight downward tilt.",
 
   // ── pull_back_wide — Cleared (July 9, 2026) via Sam's fal.ai Playground
   // testing and now included in SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS
@@ -425,14 +424,12 @@ const KLING_MOTION_TEMPLATES = {
   // outdoor_breeze needs no allowlist entry — exterior single-image is
   // already permitted for any preset under enforceScopeRules' isExterior
   // check — was covered by the same round of Playground verification.
-  living_room_ambient:
-    "Subtle ambient cinematic motion within the living room — if a lit fireplace is visible, gentle flame flicker; if curtains are visible, a light natural sway; if plants are visible, subtle organic movement — only animating elements already present in the photo, photorealistic, no distortion, stable architecture, all furniture, fixtures, and architecture remain fixed and unchanged, do not add a fireplace, curtains, or plants that are not already visible",
 
   outdoor_breeze:
-    "Gentle outdoor ambient motion — if trees, plants, or landscaping are visible, a subtle natural breeze moving through them; if water features are visible, gentle ripples — only animating elements already present in the photo, photorealistic, no distortion, structure and landscaping remain fixed and unchanged, do not add trees, plants, water features, or landscaping that are not already visible",
+    "Locked-off camera with a gentle breeze moving the trees and landscaping.",
 
   corner_to_corner_drift:
-    "Slow diagonal cinematic drift from one corner of the room toward the opposite corner, staying within the room as already framed in the photo, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, and architecture remain fixed and undistorted throughout, do not reveal room area beyond what is visible in the source photo",
+    "Slow diagonal cinematic drift from one corner of the room toward the opposite corner.",
 
   // ── pan_zoom_reveal — classic combined pan+zoom camera move (July 9,
   // 2026), the Kling-quality counterpart to Ken Burns' new pan_zoom preset.
@@ -443,7 +440,7 @@ const KLING_MOTION_TEMPLATES = {
   // combination of two already-verified motion types (a lateral track and
   // a push-in), not a new content category.
   pan_zoom_reveal:
-    "Smooth cinematic camera movement combining a steady lateral pan across the room with a simultaneous gentle push-in, revealing more of the space already shown while gliding sideways, photorealistic, no distortion, stable architecture, all visible furniture, fixtures, and architecture remain fixed and unchanged throughout the movement, do not reveal room area beyond what is visible in the source photo",
+    "Smooth cinematic lateral pan with a gentle push-in.",
 };
 
 const VALID_KLING_PRESETS = new Set(Object.keys(KLING_MOTION_TEMPLATES));
@@ -458,6 +455,10 @@ const VALID_KLING_PRESETS = new Set(Object.keys(KLING_MOTION_TEMPLATES));
 
 function buildPrompt(frame) {
   if (frame.customPrompt) return frame.customPrompt;
+
+  // living_room_ambient was deleted (it invented curtains). Saved projects that
+  // still name it get Cinematic Push instead of the staging fallback below.
+  if (frame.klingMotionPreset === "living_room_ambient") return KLING_MOTION_TEMPLATES.cinematic_push;
 
   if (frame.klingMotionPreset) {
     if (KLING_MOTION_TEMPLATES[frame.klingMotionPreset]) {
