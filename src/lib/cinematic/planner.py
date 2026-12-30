@@ -22,10 +22,10 @@ MAX_SCENES = 30
 VOICE_LEAD = 0.3      # the line starts just after the shutter opens
 NARRATION_AIR = 0.6   # lead plus a short tail; a starting value
 AI_MIN_SCORE = 6
-ROTATION = ("kb_zoom", "split_open", "four_move", "diagonal_snap", "bloom", "wipe_zoom", "half_half")
-OPENING = ("four_move", "kb_zoom")
-CLOSING = ("bloom", "four_move")
-NO_WIPE = ("four_move",)  # never shows the original, so it is not a Room Reveal
+ROTATION = ("kb_zoom", "split_open", "feature_four", "diagonal_snap", "bloom", "wipe_zoom", "half_half")
+OPENING = ("feature_four", "kb_zoom")
+CLOSING = ("bloom", "feature_four")
+NO_WIPE = ("feature_four",)  # never shows the original, so it is not a Room Reveal
 
 
 def framing(box, width, height):

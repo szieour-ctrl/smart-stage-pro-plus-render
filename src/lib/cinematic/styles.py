@@ -12,7 +12,7 @@ SHUTTER_SECONDS = 0.5
 STYLES = {
     "ai_zoom": (7.0, False, None),
     "kb_zoom": (7.0, False, None),
-    "four_move": (7.0, False, None),
+    "feature_four": (7.0, False, None),
     "wipe_zoom": (5.0, False, None),
     "split_open": (7.0, False, "vertical"),
     "diagonal_snap": (5.0, False, "two_blade"),
@@ -47,7 +47,7 @@ def build(style, pair, features, direction=1, light=(0.5, 0.42)):
             segs = [(0.7, a, "ramp", False), (1.6, (a[0], a[1], a[2] * 1.05), "linear", True)]
         if pair:
             wipe = ("left_right", 0.5, 0.6, False)
-    elif style == "four_move":
+    elif style == "feature_four":
         start = _between(FULL, a, 0.15)
         third = (features[2] if len(features) > 2 else _between(FULL, b, 0.8))
         segs = [(2.0, a, "smooth", True), (1.8, b, "smooth", True), (1.2, third, "ramp", False),

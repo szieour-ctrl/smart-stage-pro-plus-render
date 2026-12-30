@@ -343,6 +343,7 @@ async function processRenderJob(job) {
     let carryZoom = 1.0; // tracks ending zoom of the previous clip for continuity
     const cutAfter = [];  // demo scenes that end on a shutter are joined by a near-cut
     let shutterIn = null; // the look the next demo scene opens with
+    const vCutAfter = []; // 9:16 near-cuts, only where the tall clip also ends on a shutter
 
     // Tracks, per Kling-requested frame, whether it actually rendered via
     // Kling or silently fell back to Ken Burns. sequenceOrder is passed
@@ -432,7 +433,8 @@ async function processRenderJob(job) {
         const seconds = presetScene.clipSeconds(frame, scene.isLast);
         const tall = presetScene.verticalSeconds(frame, scene.isLast); // read before durationSeconds changes
         frame.durationSeconds = tall; // the 9:16 Ken Burns version stays on screen as long as this scene
-        verticalSpecs[i] = frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
+        vCutAfter[i] = !preset && !scene.isLast;
+        verticalSpecs[i] = !preset ? { kind: "scene", plan: presetScene.scenePlan({ ...scene, clipPath: null }) } : frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
           ? {
               kind: "reveal", presetKey: REVEAL_PRESETS[frame.revealPreset] ? frame.revealPreset : "classic_reveal",
               openerMotion: REVEAL_PRESETS[frame.revealPreset]?.openerMotion || REVEAL_PRESETS.classic_reveal.openerMotion,
@@ -887,7 +889,7 @@ async function processRenderJob(job) {
           fs.mkdirSync(vAsmDir, { recursive: true });
           const lastFocal = focals[localFrames.length - 1] || null;
           return assembleVideo({
-            clipPaths: vClipPaths,
+            clipPaths: vClipPaths, cutAfter: vCutAfter,
             musicPath,
             narrationSegments,
             formats: ["9x16"],

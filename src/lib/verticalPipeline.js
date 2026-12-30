@@ -12,6 +12,7 @@
 //
 // Spec per frame (recorded by renderPipeline.js while building the 16:9 clips):
 //   { kind: "kb" }
+//   { kind: "scene", plan }                             (demo scene style)
 //   { kind: "kling", clipPath }                         (16:9 clip, used for its real duration)
 //   { kind: "reveal", presetKey, openerMotion, endMotion, continuationDuration }
 
@@ -20,6 +21,7 @@ const fs = require("fs");
 const { applyMotionPreset, resolveDuration, VALID_PRESETS } = require("./motionPresets");
 const { mapKlingPresetToKenBurns, toVerticalKenBurns } = require("./verticalMotionMap");
 const { findFocalPoint } = require("./focalPoint");
+const { renderCinematicPlan } = require("./cinematicRender");
 const { buildRevealClip, REVEAL_OPENER_DURATION, probeDuration, mapWithConcurrencyLimit } = require("./assemble");
 
 const V_CANVAS = { w: 1080, h: 1920 };
@@ -55,6 +57,14 @@ function createVerticalRenderer({ jobId, localFrames, workDir, focalPromise }) {
     const frame = localFrames[i];
     const focal = focals[i] || { fx: 0.5, fy: 0.5 };
     const vBase = { ...frame, vertical: true, focal };
+
+    if (spec.kind === "scene") {
+      // A scene style, rendered natively tall so 9:16 shows the same motion as 16:9.
+      const plan = { ...spec.plan, width: 1080, height: 1920 };
+      clipPaths[i] = (await renderCinematicPlan(plan, vdir, `scene_v_${i}.mp4`)).path;
+      carryZoom = 1.0;
+      return;
+    }
 
     if (spec.kind === "reveal") {
       const opener = await applyMotionPreset(

@@ -42,7 +42,7 @@ test("two-image motions place the Flare frame at the right end", async () => {
 });
 
 test("the plan carries Room Reveal, badge and shutter", () => {
-  const pair = { ...frame, isBeforeAfter: true, beforeLocalPath: "/tmp/b.jpg", revealPreset: "luxury_drift", badgePngPath: "/tmp/x.png" };
+  const pair = { ...frame, useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "/tmp/b.jpg", revealPreset: "luxury_drift", badgePngPath: "/tmp/x.png" };
   const s = P.scenePlan({ preset: "orbit_arc", frame: pair, clipPath: "/tmp/c.mp4", cleanMode: true, isLast: false }).scenes[0];
   assert.deepStrictEqual([s.style, s.reveal, s.disclosure, s.shutter, s.shutter_out], ["ai_zoom", "bloom", "enhanced_recomposed", "iris", true]);
   const plain = P.scenePlan({ preset: "crane_up", frame, clipPath: null, cleanMode: true, isLast: true }).scenes[0];
@@ -102,4 +102,18 @@ test("a demo render keeps the motion shown on screen, including reveals", () => 
   assert.deepStrictEqual(frames.map((x) => [x.motionPreset, x.endMotion, x.sceneStyle]), [
     ["push_pan_left", undefined, undefined], ["static", undefined, undefined],
     ["pan_right", "float_pull_back", undefined], ["soft_push_float_diagonal", undefined, undefined]]);
+});
+
+test("a selected scene style is the one that renders, and only a Room Reveal shows the Original", () => {
+  const pairPhoto = { isBeforeAfter: true, beforeLocalPath: "b.jpg", localPath: "a.jpg" };
+  const demo = { demoMotion: true };
+  assert.strictEqual(P.styleFor(demo, { motionPreset: "feature_four" }), "feature_four");
+  assert.strictEqual(P.styleFor(demo, { ...pairPhoto, useRevealEffect: true, revealPreset: "half_half" }), "half_half");
+  assert.strictEqual(P.styleFor(demo, { ...pairPhoto, motionPreset: "half_half" }), null); // needs Room Reveal
+  assert.strictEqual(P.styleFor(demo, { motionPreset: "push_pan_left" }), null);
+  assert.strictEqual(P.styleFor({}, { motionPreset: "feature_four" }), null); // live
+  const standard = P.scenePlan({ frame: { ...pairPhoto, sceneStyle: "split_open" }, isLast: false }).scenes[0];
+  assert.deepStrictEqual([standard.style, standard.original], ["split_open", null]);
+  const reveal = P.scenePlan({ frame: { ...pairPhoto, useRevealEffect: true, revealPreset: "split_open", sceneStyle: "split_open" }, isLast: false }).scenes[0];
+  assert.deepStrictEqual([reveal.original, reveal.reveal], ["b.jpg", null]); // the style's own wipe
 });

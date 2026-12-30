@@ -32,13 +32,24 @@ function presetFor(job, frame) {
   return motion && Object.prototype.hasOwnProperty.call(DEMO_MOTION_TEMPLATES, motion) ? motion : null;
 }
 
+const hasPair = (frame) => !!(frame.useRevealEffect && frame.isBeforeAfter && frame.beforeLocalPath);
+
+// The scene style the subscriber's screen shows for this photo: the Room Reveal pick, else the motion pick.
+function styleFor(job, frame) {
+  if (job.demoMotion !== true) return null;
+  const reveal = hasPair(frame);
+  const key = reveal ? (frame.revealEngine !== "kling" && frame.revealPreset) : (!frame.useAiMotion && frame.motionPreset);
+  if (!key || !Object.prototype.hasOwnProperty.call(STYLE_SECONDS, key)) return null;
+  return key === "half_half" && !reveal ? null : key; // half and half needs a pair
+}
+
 const sceneSeconds = (frame) =>
   (frame.sceneBaseSeconds || SCENE_SECONDS) + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
 
 // ── THE EIGHT PROTOTYPE STYLES (Sam's before-and-after sample, Dec 30) ──
 // ai_zoom is the AI Motion scene. The rest serve every other demo scene, with their own wipe on a Room Reveal.
-const STYLE_SECONDS = { kb_zoom: 7, four_move: 7, split_open: 7, bloom: 6, half_half: 6, wipe_zoom: 5, diagonal_snap: 5 };
-const STYLE_SHUTTERS = { kb_zoom: "iris", four_move: "side", wipe_zoom: "vertical", split_open: "vertical", diagonal_snap: "two_blade", bloom: "iris", half_half: "side" };
+const STYLE_SECONDS = { kb_zoom: 7, feature_four: 7, split_open: 7, bloom: 6, half_half: 6, wipe_zoom: 5, diagonal_snap: 5 };
+const STYLE_SHUTTERS = { kb_zoom: "iris", feature_four: "side", wipe_zoom: "vertical", split_open: "vertical", diagonal_snap: "two_blade", bloom: "iris", half_half: "side" };
 const shutterFor = (preset, frame) => SHUTTERS[preset] || STYLE_SHUTTERS[frame.sceneStyle] || "iris";
 
 // ── SCENE LENGTHS (the Crete Island storyboard, Dec 30) ──
@@ -51,6 +62,8 @@ function setSceneLengths(job, frames) {
   if (job.demoMotion !== true) return;
   let previousRoom = null;
   frames.forEach((frame, i) => {
+    const style = styleFor(job, frame);
+    if (style) frame.sceneStyle = style;
     if (frame.isHeroShot) { frame.sceneBaseSeconds = frame.durationSeconds = 5; return; }
     const reveal = !!(frame.useRevealEffect && frame.isBeforeAfter && frame.beforeLocalPath);
     const edge = i === 0 || i === frames.length - 1;
@@ -60,7 +73,8 @@ function setSceneLengths(job, frames) {
     else if (room !== previousRoom && LONG_ROOMS.has(room)) seconds = 7;
     else if (room !== previousRoom && SHORT_WIDE.has(room)) seconds = 6;
     previousRoom = room;
-    // The motion shown on screen is what renders. A scene style never replaces it.
+    // A style reveal runs its style's length, except when it opens or closes the video.
+    if (reveal && style && !edge) seconds = STYLE_SECONDS[style];
     frame.sceneBaseSeconds = seconds;
     // Ken Burns scenes read durationSeconds. Transformations keep their own AI length.
     if (!reveal && !frame.useAiMotion) frame.durationSeconds = seconds;
@@ -143,7 +157,7 @@ async function findFeatures(frames, apiKey, identify = identifyFeatures) {
 }
 
 function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, turn = 0, shutterIn = null }) {
-  const pair = !!(frame.isBeforeAfter && frame.beforeLocalPath);
+  const pair = hasPair(frame); // the Original shows only when Room Reveal is selected
   const recomposed = !!clipPath && SECOND_IMAGE.has(preset);
   const style = clipPath ? "ai_zoom" : (frame.sceneStyle || "kb_zoom");
   // AI scenes and Cinematic use the subscriber's wipe; Classic and Luxury keep the style's own.
@@ -179,4 +193,4 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };
+module.exports = { styleFor, presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };

@@ -97,7 +97,7 @@ class EngineTest(unittest.TestCase):
         scenes = P.plan([self.item(room="kitchen"), self.item(room="kitchen"), self.item(pair_verified=False),
                          self.item(reveal=False)] + [self.item() for _ in range(10)])["scenes"]
         self.assertEqual([bool(s["original"]) for s in scenes[:4]], [True, False, False, False])
-        self.assertTrue(all(s["original"] and s["style"] != "four_move" for s in scenes[4:]))
+        self.assertTrue(all(s["original"] and s["style"] != "feature_four" for s in scenes[4:]))
         self.assertTrue(all(a["style"] != b["style"] for a, b in zip(scenes, scenes[1:])))
         for scene in scenes:
             R.check(scene)
