@@ -20,6 +20,6 @@ test("demo jobs get the short prompts; transformations are unchanged", () => {
 
 test("demo length is 3 s, plus production padding on opening and closing", () => {
   assert.strictEqual(k.demoClipSeconds({}), 3);
-  assert.strictEqual(k.demoClipSeconds({ narrationClipPaddingSeconds: 0.8 }), 3);
+  assert.strictEqual(k.demoClipSeconds({ narrationClipPaddingSeconds: 0.8 }), 3.8);
   assert.strictEqual(k.demoClipSeconds({ introOutroPaddingSeconds: 6, narrationClipPaddingSeconds: 0.8 }), 9.8);
 });

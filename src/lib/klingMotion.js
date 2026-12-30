@@ -487,11 +487,9 @@ const DEMO_MOTION_TEMPLATES = {
     "Smooth cinematic lateral pan with a gentle push-in.",
 };
 
-// Opening and closing keep the production narration padding on top of the 3 s.
-// Other scenes are 3 s flat.
+// The production narration padding stays on top of the 3 s, on every scene.
 function demoClipSeconds(frame) {
-  const bookend = frame.introOutroPaddingSeconds || 0;
-  return DEMO_AI_MOTION_SECONDS + (bookend ? bookend + (frame.narrationClipPaddingSeconds || 0) : 0);
+  return DEMO_AI_MOTION_SECONDS + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
 }
 
 // Living Room Ambient is deleted for demo (it invented curtains).
