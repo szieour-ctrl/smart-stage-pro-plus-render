@@ -51,6 +51,7 @@
 // Falls back to Ken Burns (motionPresets.js) on any failure — AI motion
 // is a premium enhancement, not a dependency the pipeline requires.
 
+const { AI_MOTION_PROMPTS } = require("./cinematicVision");
 const fs = require("fs");
 const path = require("path");
 const axios = require("axios");
@@ -230,6 +231,11 @@ function enforceScopeRules(frame) {
   const isAllowedSingleImageInteriorPreset =
     !!frame.klingMotionPreset &&
     SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS.has(frame.klingMotionPreset);
+
+  // The single-reference 3 s workflow runs only the six approved movement-only prompts, verbatim.
+  const isApprovedShortClip = frame.singleReferenceShortClip === true && !hasKnownPair
+    && Object.values(AI_MOTION_PROMPTS).includes(frame.customPrompt);
+  if (isApprovedShortClip) return;
 
   if (hasKnownPair || isExterior || isAllowedSingleImageInteriorPreset) {
     if (
@@ -687,6 +693,15 @@ async function applyContinuationMotion(klingClipPath, frame, workDir) {
 
 // ── KLING GENERATION ──────────────────────────────────────────────────
 
+// Seconds to ask Kling for. The choreographed engine's single-reference AI Motion
+// clip is 3 s and stays 3 s. Everything else asks for what its caller set, within
+// Kling's 3 to 15 s (live callers ask for 6 s by default).
+function klingClipSeconds(frame) {
+  if (frame.singleReferenceShortClip === true && !frame.endImageUrl
+    && !REQUIRES_TWO_IMAGE_CROP.has(frame.klingMotionPreset)) return 3;
+  return Math.min(15, Math.max(3, Math.round(frame.durationSeconds || 5)));
+}
+
 async function generateKlingClip(frame, workDir) {
   ensureConfigured();
   enforceScopeRules(frame);
@@ -697,7 +712,7 @@ async function generateKlingClip(frame, workDir) {
   // checked Dec 30, 2026; Sam's 3s tests on fal.ai). Do not raise this floor
   // back to 5. Live room-type defaults are 6.0s (motionPresets.js).
   const rawDuration = frame.durationSeconds || 5;
-  const roundedDuration = Math.min(15, Math.max(3, Math.round(rawDuration)));
+  const roundedDuration = klingClipSeconds(frame);
   const duration = String(roundedDuration);
 
   // NEW (Sep 10, 2026) — two-image crop workflow, ported from
@@ -906,6 +921,7 @@ async function generateKlingRevealContinuation(frame, endMotion, workDir, jobId)
 }
 
 module.exports = {
+  klingClipSeconds,
   applyKlingMotion,
   generateKlingClip,
   generateKlingRevealContinuation,
