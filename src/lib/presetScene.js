@@ -9,6 +9,7 @@ const { identifyFeatures } = require("./cinematicVision");
 
 const SCENE_SECONDS = 7;
 const CLIP_SECONDS = 3;
+const SHUTTER_TAIL = 0.6; // assemble.js's cross-fade between clips
 
 // The shutter each approved preview ends on; the four without a preview take the remaining looks in turn.
 const SHUTTERS = {
@@ -30,6 +31,9 @@ function presetFor(job, frame) {
 
 const sceneSeconds = (frame) =>
   SCENE_SECONDS + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
+
+// Length of the rendered file: every scene but the last holds its shutter closed for the cross-fade.
+const clipSeconds = (frame, isLast) => sceneSeconds(frame) + (isLast ? 0 : SHUTTER_TAIL);
 
 // ── SECOND FRAME (GPT Image 2.6 Flare, made by the Netlify background function) ──
 async function secondImage(preset, imageUrl, {
@@ -117,6 +121,7 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }
       open_on_clip: preset === "rack_focus" || preset === "pull_back_wide",
       shutter: SHUTTERS[preset],
       shutter_out: !isLast,
+      shutter_tail: isLast ? 0 : SHUTTER_TAIL,
       direction: isFirst ? 1 : -1,
       ...(seen || {}),
     }],
@@ -128,4 +133,4 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { presetFor, sceneSeconds, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };
+module.exports = { presetFor, sceneSeconds, clipSeconds, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };

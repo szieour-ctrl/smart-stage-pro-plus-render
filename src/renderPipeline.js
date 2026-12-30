@@ -417,13 +417,13 @@ async function processRenderJob(job) {
             clipPath = await presetScene.renderScene({ ...scene, clipPath: null }, workDir, i);
           } catch (inner) {
             console.error(`  [${job.jobId}] [PresetScene] scene engine failed, using Ken Burns: ${inner.message}`);
-            const kb = await applyMotionPreset({ ...frame, motionPreset: "push_in", durationSeconds: presetScene.sceneSeconds(frame) }, workDir, 1.0);
+            const kb = await applyMotionPreset({ ...frame, motionPreset: "push_in", durationSeconds: presetScene.clipSeconds(frame, scene.isLast) }, workDir, 1.0);
             clipPath = kb.path;
           }
         }
         carryZoom = 1.0;
         klingFrameOutcomes.push(revealOutcome(frame, i, aiDelivered));
-        const seconds = presetScene.sceneSeconds(frame);
+        const seconds = presetScene.clipSeconds(frame, scene.isLast);
         frame.durationSeconds = seconds; // the 9:16 Ken Burns version matches the scene length
         verticalSpecs[i] = frame.isBeforeAfter && frame.beforeLocalPath
           ? {

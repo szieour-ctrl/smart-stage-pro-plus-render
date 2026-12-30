@@ -217,6 +217,14 @@ def render(plan, out):
                     frame = original_tag(frame, E.clamp01((i + 1) / (0.4 * fps)))
                 ff.stdin.write(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB).tobytes())
                 total += 1
+            # Held closed, so a cross-fade added at assembly uses these frames and not the shutter itself.
+            tail = int(round(float(scene.get("shutter_tail") or 0) * fps))
+            for _ in range(tail):
+                closed = E.shutter(frame, looks[n], 1.0, False)
+                if enhanced and kind != "none":
+                    closed = labels[kind](closed)
+                ff.stdin.write(cv2.cvtColor(closed, cv2.COLOR_BGR2RGB).tobytes())
+                total += 1
             report.append({"style": scene["style"], "frames": count, "shutter": looks[n] if n < len(scenes) - 1 else None})
     except BaseException:
         ff.stdin.close()

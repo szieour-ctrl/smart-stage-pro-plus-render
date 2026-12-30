@@ -62,3 +62,8 @@ test("the second image is requested with the shared secret and awaited", async (
   assert.strictEqual(calls[0][1].headers["x-railway-secret"], "s");
   assert.match(url, /smart-stage-finals\/motion-angles\/[0-9a-f]{32}\.png$/);
 });
+
+test("every scene but the last holds the shutter closed for the cross-fade", () => {
+  assert.strictEqual(Math.round(P.clipSeconds(frame, false) * 10) / 10, 7.6);
+  assert.strictEqual(P.clipSeconds(frame, true), 7);
+});
