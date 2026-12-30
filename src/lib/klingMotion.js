@@ -292,7 +292,7 @@ function enforceScopeRules(frame) {
 const KLING_MOTION_TEMPLATES = {
   // ── Kling-exclusive moves — impossible to fake with Ken Burns ────────
   orbit_arc:
-    "Slow cinematic orbit camera movement arcing around the central feature — a kitchen island, dining table, or pool — sweeping laterally while keeping it centered in frame, photorealistic, no distortion, stable architecture, surrounding cabinetry and furniture remain fixed and undistorted throughout the movement",
+    "Slow cinematic camera arc around the central feature with natural parallax.",
 
   // NOTE (July 18, 2026): unlike the other 6 superseded presets above,
   // this one was NEVER gated by SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS —
@@ -416,7 +416,7 @@ const KLING_MOTION_TEMPLATES = {
   // shipped originally, but hadn't been given the same two-image
   // protection the other widen/arc presets have.
   pull_back_wide:
-    "Slow cinematic reveal movement, camera gently pulling back and widening to bring more of the ALREADY-VISIBLE room into frame, staying fully within the room's existing walls and boundaries as shown in the source photo, photorealistic, no distortion, stable architecture, all furniture and fixtures remain fixed and unchanged. This preset is intended ONLY for large, open-concept spaces where a wide pull-back reveals more of a great room, kitchen, or living area that genuinely extends beyond the current frame — it is NOT intended for small, enclosed, single-purpose rooms (bedroom, bathroom, small dining room, small office) where there is no additional real space to reveal. Strictly forbidden, under all circumstances: do not create, invent, generate, open, or reveal any doorway, archway, opening, hallway, window, wall gap, or adjoining room that is not already fully and unambiguously visible in the source photo. Do not remove, extend, thin, or alter any wall in any way. Do not add floor area, ceiling area, or any architectural element beyond the room's existing, already-photographed boundaries. If the room is small, fully enclosed, or has no visible opening to another space, the camera must stop pulling back at the point where the existing walls fill the frame — it is far better to produce a smaller, more conservative pull-back than to invent any new space, opening, or architectural feature. When in doubt about whether additional revealed area is genuinely present in the source photo, do not reveal it.",
+    "Slow, smooth cinematic camera pull-back with natural parallax.",
 
   // ── living_room_ambient and corner_to_corner_drift — Cleared (July 9,
   // 2026) via Sam's fal.ai Playground testing and now included in
