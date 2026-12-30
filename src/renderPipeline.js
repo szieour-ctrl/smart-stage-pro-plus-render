@@ -212,6 +212,7 @@ async function processRenderJob(job) {
     // kept needing more room across several rounds of fixes — this
     // moves 3 of that surplus over rather than growing total video
     // length further.
+    presetScene.setSceneLengths(job, localFrames); // demo: 5, 6 and 7 s scenes; padding is added below
     const NARRATION_INTRO_PADDING_SECONDS = 6;
     // RAISED to 15 (July 18, 2026 — Sam's call: stop budgeting the two
     // frames that matter most — the user's chosen opening and closing
@@ -599,7 +600,10 @@ async function processRenderJob(job) {
         // outro narration beat should actually play over. Stacks both
         // padding sources: introOutroPaddingSeconds (first/last only,
         // +5s) and narrationClipPaddingSeconds (every clip, +0.8s).
-        const continuationDuration = REVEAL_CONTINUATION_DURATION
+        // Demo reveals run the storyboard's length: opener + continuation - wipe.
+        const continuationDuration = (frame.sceneBaseSeconds
+          ? frame.sceneBaseSeconds - REVEAL_OPENER_DURATION + REVEAL_WIPE_DURATION
+          : REVEAL_CONTINUATION_DURATION)
           + (frame.introOutroPaddingSeconds || 0)
           + (frame.narrationClipPaddingSeconds || 0);
 

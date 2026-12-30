@@ -63,7 +63,23 @@ test("the second image is requested with the shared secret and awaited", async (
   assert.match(url, /smart-stage-finals\/motion-angles\/[0-9a-f]{32}\.png$/);
 });
 
-test("every scene but the last holds the shutter closed for the cross-fade", () => {
-  assert.strictEqual(Math.round(P.clipSeconds(frame, false) * 10) / 10, 7.6);
-  assert.strictEqual(P.clipSeconds(frame, true), 7);
+test("narration padding covers the cross-fade; unnarrated scenes get their own tail", () => {
+  const r = (n) => Math.round(n * 10) / 10;
+  const narrated = { narrationClipPaddingSeconds: 0.8 };
+  assert.strictEqual(r(P.clipSeconds(narrated, false)), 7.8);
+  assert.strictEqual(r(P.clipSeconds({}, false)), 7.6);
+  assert.strictEqual(P.clipSeconds({}, true), 7);
+});
+
+test("demo scene lengths reproduce the Crete Island storyboard", () => {
+  const f = (roomType, more = {}) => ({ roomType, ...more });
+  const hero = () => f("kitchen", { isHeroShot: true, durationSeconds: 4 });
+  const reveal = { useRevealEffect: true, isBeforeAfter: true };
+  const frames = [f("exterior"), f("living", { useAiMotion: true }), hero(), f("kitchen"), hero(), f("dining"), hero(),
+    f("bedroom"), f("bedroom"), f("bathroom"), f("flex", reveal), f("default"), f("flex", reveal), f("exterior", { useAiMotion: true }), f("exterior")];
+  P.setSceneLengths({ demoMotion: true }, frames);
+  assert.deepStrictEqual(frames.map((x) => x.sceneBaseSeconds || x.durationSeconds), [7, 7, 4, 6, 4, 7, 4, 7, 5, 6, 7, 5, 7, 7, 7]);
+  const live = [f("kitchen")];
+  P.setSceneLengths({}, live);
+  assert.deepStrictEqual(live, [f("kitchen")]);
 });

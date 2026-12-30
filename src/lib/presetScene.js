@@ -32,8 +32,36 @@ function presetFor(job, frame) {
 const sceneSeconds = (frame) =>
   SCENE_SECONDS + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
 
-// Length of the rendered file: every scene but the last holds its shutter closed for the cross-fade.
-const clipSeconds = (frame, isLast) => sceneSeconds(frame) + (isLast ? 0 : SHUTTER_TAIL);
+// ── SCENE LENGTHS (the Crete Island storyboard, Dec 30) ──
+// Opening, closing, Room Reveal, AI Motion and a main room's first view 7 s; kitchen and bath 6 s;
+// another view of the room just shown, and utility spaces, 5 s. Hero Shots stay at 4 s.
+const LONG_ROOMS = new Set(["exterior", "living", "dining", "bedroom"]);
+const SHORT_WIDE = new Set(["kitchen", "bathroom"]);
+function setSceneLengths(job, frames) {
+  if (job.demoMotion !== true) return;
+  let previousRoom = null;
+  frames.forEach((frame, i) => {
+    if (frame.isHeroShot) return;
+    const reveal = !!(frame.useRevealEffect && frame.isBeforeAfter);
+    const edge = i === 0 || i === frames.length - 1;
+    const room = frame.roomType || "default";
+    let seconds = 5;
+    if (edge || reveal || frame.useAiMotion) seconds = SCENE_SECONDS;
+    else if (room !== previousRoom && LONG_ROOMS.has(room)) seconds = 7;
+    else if (room !== previousRoom && SHORT_WIDE.has(room)) seconds = 6;
+    previousRoom = room;
+    frame.sceneBaseSeconds = seconds;
+    // Ken Burns scenes read durationSeconds. Transformations keep their own AI length.
+    if (!reveal && !frame.useAiMotion) frame.durationSeconds = seconds;
+  });
+}
+
+// Length of the rendered file. Narrated scenes already carry 0.8 s of padding, which covers the
+// cross-fade at assembly; an unnarrated scene gets its own 0.6 s unless it is last.
+const clipSeconds = (frame, isLast) =>
+  sceneSeconds(frame) + (isLast || frame.narrationClipPaddingSeconds ? 0 : SHUTTER_TAIL);
+// How long the end of that file holds the shutter closed, for the cross-fade to use.
+const tailSeconds = (frame, isLast) => (isLast ? 0 : frame.narrationClipPaddingSeconds || SHUTTER_TAIL);
 
 // ── SECOND FRAME (GPT Image 2.6 Flare, made by the Netlify background function) ──
 async function secondImage(preset, imageUrl, {
@@ -110,7 +138,7 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }
     fps: 30, width: 1920, height: 1080,
     scenes: [{
       style: clipPath ? "ai_zoom" : "kb_zoom",
-      seconds: sceneSeconds(frame),
+      seconds: clipSeconds(frame, isLast) - tailSeconds(frame, isLast),
       image: frame.localPath,
       original: pair ? frame.beforeLocalPath : null,
       clip: clipPath || null,
@@ -121,7 +149,7 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast }
       open_on_clip: preset === "rack_focus" || preset === "pull_back_wide",
       shutter: SHUTTERS[preset],
       shutter_out: !isLast,
-      shutter_tail: isLast ? 0 : SHUTTER_TAIL,
+      shutter_tail: tailSeconds(frame, isLast),
       direction: isFirst ? 1 : -1,
       ...(seen || {}),
     }],
@@ -133,4 +161,4 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { presetFor, sceneSeconds, clipSeconds, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };
+module.exports = { presetFor, sceneSeconds, clipSeconds, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, SECOND_IMAGE };
