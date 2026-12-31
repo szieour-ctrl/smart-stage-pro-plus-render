@@ -433,10 +433,8 @@ async function processRenderJob(job) {
         const seconds = presetScene.clipSeconds(frame, scene.isLast);
         const tall = presetScene.verticalSeconds(frame, scene.isLast); // read before durationSeconds changes
         frame.durationSeconds = tall; // the 9:16 Ken Burns version stays on screen as long as this scene
-        // A chosen style after an AI movement also shows in 9:16, drawn from the photo like every other tall scene.
-        const tallScene = !preset || !!frame.aiStyle;
-        vCutAfter[i] = tallScene && !scene.isLast;
-        verticalSpecs[i] = tallScene ? { kind: "scene", plan: presetScene.scenePlan({ ...scene, clipPath: null }) } : frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
+        vCutAfter[i] = !preset && !scene.isLast;
+        verticalSpecs[i] = !preset ? { kind: "scene", plan: presetScene.scenePlan({ ...scene, clipPath: null }) } : frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
           ? {
               kind: "reveal", presetKey: REVEAL_PRESETS[frame.revealPreset] ? frame.revealPreset : "classic_reveal",
               openerMotion: REVEAL_PRESETS[frame.revealPreset]?.openerMotion || REVEAL_PRESETS.classic_reveal.openerMotion,

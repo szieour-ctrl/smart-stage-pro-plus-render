@@ -58,8 +58,8 @@ def check(scene):
         raise ValueError("unknown style %r" % style)
     if S.STYLES[style][1] and not scene.get("original"):
         raise ValueError(style + " needs a verified original and enhanced pair")
-    if scene.get("clip") and style != "ai_zoom" and not scene.get("style_after_clip"):
-        raise ValueError("an AI clip belongs to the ai_zoom style, or to a style the subscriber picked to follow it")
+    if scene.get("clip") and style != "ai_zoom":
+        raise ValueError("an AI clip belongs to the ai_zoom style")
     if style == "ai_zoom" and not scene.get("clip"):
         raise ValueError("ai_zoom needs its 3 second clip")
     if scene.get("disclosure") not in list(FILES) + ["none"]:
@@ -118,7 +118,13 @@ def scene_frames(scene, fps, ow, oh):
     wipes = E.Wipes(ow, oh, light)
     handover = scene.get("handover") or "zoom"
     handover_seconds, hand_over = E.HANDOVERS[handover]
-    if clip and handover != "zoom" and not scene.get("style_after_clip"):
+    if clip and scene.get("calm_zoom"):
+        # Sam, Dec 30: the transition lands on the whole photo, then one unhurried zoom to the feature vision chose.
+        x, y, z = features[0]
+        a = (x, y, min(z, scene["calm_zoom"]))
+        start = S.FULL
+        segments = [(2.7, a, "smooth", True), (0.8, (a[0], a[1], a[2] * 1.04), "linear", True)]
+    elif clip and handover != "zoom":
         # No zoom ramp: the transition lands on its picture, which then only drifts.
         a = features[0]
         start = S.FULL if handover == "lift" else a
@@ -130,7 +136,7 @@ def scene_frames(scene, fps, ow, oh):
     if clip:
         lead = S.AI_SECONDS + (wipe[1] + wipe[2] if wipe else 0.0)
         extra = seconds - max(S.STYLES[style][0], lead + sum(x[0] for x in segments) + S.SHUTTER_SECONDS)
-        ramp = segments[0][0] if handover == "zoom" else 0.0  # the move from the clip onto the feature
+        ramp = segments[0][0] if handover == "zoom" and not scene.get("calm_zoom") else 0.0  # the move from the clip onto the feature
         wanted = extra * 0.5 if cue is None else cue - lead - ramp
         if extra > 0.5 and not scene.get("open_on_clip"):
             pre = min(max(wanted, 0.0), extra)
@@ -138,11 +144,6 @@ def scene_frames(scene, fps, ow, oh):
             pre = 0.0
         lead += pre
     camera_seconds = seconds - lead - S.SHUTTER_SECONDS
-    if clip and scene.get("style_after_clip"):
-        # The whole style plays in the time left after the clip, every move shortened by the same amount.
-        total = sum(x[0] for x in segments)
-        if total > camera_seconds:
-            segments = [(x[0] * camera_seconds / total, x[1], x[2], x[3]) for x in segments]
     segments = S.extend(segments, camera_seconds, features[1])
     at = None if cue is None or clip else (S.cue_window(start, segments, features[0]), cue)
     keys, t = [(0.0, start, "linear")], 0.0
