@@ -58,8 +58,8 @@ def check(scene):
         raise ValueError("unknown style %r" % style)
     if S.STYLES[style][1] and not scene.get("original"):
         raise ValueError(style + " needs a verified original and enhanced pair")
-    if scene.get("clip") and style != "ai_zoom":
-        raise ValueError("an AI clip belongs to the ai_zoom style")
+    if scene.get("clip") and style != "ai_zoom" and not scene.get("style_after_clip"):
+        raise ValueError("an AI clip belongs to the ai_zoom style, or to a style the subscriber picked to follow it")
     if style == "ai_zoom" and not scene.get("clip"):
         raise ValueError("ai_zoom needs its 3 second clip")
     if scene.get("disclosure") not in list(FILES) + ["none"]:
@@ -118,7 +118,7 @@ def scene_frames(scene, fps, ow, oh):
     wipes = E.Wipes(ow, oh, light)
     handover = scene.get("handover") or "zoom"
     handover_seconds, hand_over = E.HANDOVERS[handover]
-    if clip and handover != "zoom":
+    if clip and handover != "zoom" and not scene.get("style_after_clip"):
         # No zoom ramp: the transition lands on its picture, which then only drifts.
         a = features[0]
         start = S.FULL if handover == "lift" else a
@@ -138,6 +138,11 @@ def scene_frames(scene, fps, ow, oh):
             pre = 0.0
         lead += pre
     camera_seconds = seconds - lead - S.SHUTTER_SECONDS
+    if clip and scene.get("style_after_clip"):
+        # The whole style plays in the time left after the clip, every move shortened by the same amount.
+        total = sum(x[0] for x in segments)
+        if total > camera_seconds:
+            segments = [(x[0] * camera_seconds / total, x[1], x[2], x[3]) for x in segments]
     segments = S.extend(segments, camera_seconds, features[1])
     at = None if cue is None or clip else (S.cue_window(start, segments, features[0]), cue)
     keys, t = [(0.0, start, "linear")], 0.0

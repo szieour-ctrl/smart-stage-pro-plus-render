@@ -117,3 +117,17 @@ test("a selected scene style is the one that renders, and only a Room Reveal sho
   const reveal = P.scenePlan({ frame: { ...pairPhoto, useRevealEffect: true, revealPreset: "split_open", sceneStyle: "split_open" }, isLast: false }).scenes[0];
   assert.deepStrictEqual([reveal.original, reveal.reveal], ["b.jpg", null]); // the style's own wipe
 });
+
+test("a scene style picked after an AI movement follows the clip, and an AI Room Reveal runs 9 s", () => {
+  const P = require("../src/lib/presetScene");
+  const job = { demoMotion: true };
+  const single = { useAiMotion: true, klingMotionPreset: "cinematic_push", continuationPreset: "split_open", roomType: "living" };
+  const reveal = { useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "b.png", revealEngine: "kling", endMotion: "cinematic_push",
+    revealPreset: "classic_reveal", continuationPreset: "diagonal_snap", motionPreset: "feature_four", roomType: "living" };
+  P.setSceneLengths(job, [single, reveal]);
+  assert.deepStrictEqual([single.aiStyle, single.sceneBaseSeconds, reveal.aiStyle, reveal.sceneBaseSeconds], ["split_open", 7, "diagonal_snap", 9]);
+  const scene = P.scenePlan({ preset: "cinematic_push", frame: reveal, clipPath: "c.mp4", isLast: false }).scenes[0];
+  assert.deepStrictEqual([scene.style, scene.style_after_clip, scene.reveal], ["diagonal_snap", true, "right_left"]);
+  assert.strictEqual(P.aiStyleFor(job, { ...single, continuationPreset: "half_half" }), null);
+  assert.strictEqual(P.aiStyleFor({}, single), null);
+});
