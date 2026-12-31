@@ -500,8 +500,9 @@ async function processRenderJob(job) {
         // Clean-copy mode: Kling animated the UNBADGED image, so the AB 723 badge
         // is composited onto the real Kling clip here. (A Ken Burns fallback clip
         // already carries it — motionRenderer.py applies the overlay itself.)
-        if (cleanMode && result.source === "kling" && frame.badgePngPath) {
-          clipPath = await overlayBadgeOnClip(clipPath, frame.badgePngPath, workDir, `kling_badged_${i}.mp4`, false);
+        const clipBadge = result.source === "kling" ? presetScene.aiClipBadge(job, frame, cleanMode) : null;
+        if (clipBadge) {
+          clipPath = await overlayBadgeOnClip(clipPath, clipBadge, workDir, `kling_badged_${i}.mp4`, false);
         }
         verticalSpecs[i] = { kind: "kling", clipPath };
 
@@ -678,8 +679,9 @@ async function processRenderJob(job) {
             continuationResult = klingResult;
             aiDelivered = true;
             actualContinuationDuration = klingResult.klingDuration;
-            if (cleanMode && frame.badgePngPath) {
-              const badgedPath = await overlayBadgeOnClip(klingResult.path, frame.badgePngPath, workDir, `kling_reveal_badged_${i}.mp4`, false);
+            const clipBadge = presetScene.aiClipBadge(job, frame, cleanMode);
+            if (clipBadge) {
+              const badgedPath = await overlayBadgeOnClip(klingResult.path, clipBadge, workDir, `kling_reveal_badged_${i}.mp4`, false);
               continuationResult = { ...klingResult, path: badgedPath };
             }
           } catch (err) {

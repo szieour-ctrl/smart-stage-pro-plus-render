@@ -3,6 +3,7 @@
 // lengthens the scene, never the paid clip. Demo jobs only (job.demoMotion).
 const crypto = require("crypto");
 const sharp = require("sharp");
+const { badgePathFor } = require("./badgeAssets");
 const { DEMO_MOTION_TEMPLATES, generateKlingClip } = require("./klingMotion");
 const { renderCinematicPlan } = require("./cinematicRender");
 const { identifyFeatures } = require("./cinematicVision");
@@ -172,8 +173,12 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, 
   const style = frame.aiStyle || (clipPath ? "ai_zoom" : (frame.sceneStyle || "kb_zoom"));
   // AI scenes and Cinematic use the subscriber's wipe; Classic and Luxury keep the style's own.
   const ownWipe = !!frame.sceneStyle && frame.revealPreset !== "cinematic_reveal";
-  // Without clean copies the enhanced badge is already part of the photo.
-  const disclosure = recomposed ? "enhanced_recomposed" : (cleanMode && frame.badgePngPath ? "enhanced" : "none");
+  // Sam, Dec 31: "Digitally Enhanced" = an AI image-to-video clip, camera-ready photos included;
+  // "Recomposed" is added only when Flare made the second image (the 94% crop presets do not get it).
+  // A camera-ready photo with camera moves only carries no label.
+  // Without clean copies an enhanced photo already has its badge in the picture.
+  const aiOnCameraReady = !!clipPath && frame.badgeType === "none";
+  const disclosure = recomposed ? "enhanced_recomposed" : (aiOnCameraReady || (cleanMode && frame.badgePngPath) ? "enhanced" : "none");
   return {
     fps: 30, width: 1920, height: 1080,
     scenes: [{
@@ -205,4 +210,10 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { aiStyleFor, styleFor, presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };
+// The label laid over an AI clip that plays outside the scene engine. Same rule as above.
+function aiClipBadge(job, frame, cleanMode) {
+  if (cleanMode && frame.badgePngPath) return frame.badgePngPath;
+  return job.demoMotion === true && frame.badgeType === "none" ? badgePathFor("digitally_enhanced") : null;
+}
+
+module.exports = { aiClipBadge, aiStyleFor, styleFor, presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };

@@ -141,3 +141,15 @@ test("a Scene Style after an AI movement gets its full length, single and Room R
   const s = P.scenePlan({ preset: "cinematic_push", frame: single, clipPath: "c.mp4" }).scenes[0];
   assert.deepStrictEqual([s.style, s.style_after_clip, s.calm_zoom], ["split_open", true, null]);
 });
+
+test("labels: AI clip is Digitally Enhanced, Flare adds Recomposed, camera moves on a camera-ready photo carry none", () => {
+  const ready = { ...frame, badgeType: "none" };
+  const label = (preset, clipPath) => P.scenePlan({ preset, frame: ready, clipPath, cleanMode: true }).scenes[0].disclosure;
+  assert.strictEqual(label("cinematic_push", "/tmp/c.mp4"), "enhanced");
+  assert.strictEqual(label("pull_back_wide", "/tmp/c.mp4"), "enhanced"); // 94% crop second image, no Flare
+  assert.strictEqual(label("orbit_arc", "/tmp/c.mp4"), "enhanced_recomposed");
+  assert.strictEqual(label(null, null), "none");
+  assert.match(P.aiClipBadge(job, ready, true), /digitally_enhanced\.png$/);
+  assert.strictEqual(P.aiClipBadge({}, ready, true), null); // live renders are unchanged
+  assert.strictEqual(P.aiClipBadge({}, { badgePngPath: "/tmp/x.png" }, true), "/tmp/x.png");
+});
