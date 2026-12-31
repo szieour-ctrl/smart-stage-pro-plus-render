@@ -153,3 +153,9 @@ test("labels: AI clip is Digitally Enhanced, Flare adds Recomposed, camera moves
   assert.strictEqual(P.aiClipBadge({}, ready, true), null); // live renders are unchanged
   assert.strictEqual(P.aiClipBadge({}, { badgePngPath: "/tmp/x.png" }, true), "/tmp/x.png");
 });
+
+test("a Scene Style on a single photo runs the style's own length", () => {
+  const frames = [{ roomType: "exterior" }, { roomType: "default", motionPreset: "kb_zoom" }, { roomType: "default", motionPreset: "bloom" }, { roomType: "default" }];
+  P.setSceneLengths({ demoMotion: true }, frames);
+  assert.deepEqual(frames.slice(1, 3).map(f => f.durationSeconds), [7, 6]);
+});

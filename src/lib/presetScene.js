@@ -82,8 +82,8 @@ function setSceneLengths(job, frames) {
     else if (room !== previousRoom && SHORT_WIDE.has(room)) seconds = 6;
     previousRoom = room;
     if (reveal && presetFor(job, frame)) seconds = AI_REVEAL_SECONDS;
-    // A style reveal runs its style's length, except when it opens or closes the video.
-    if (reveal && style && !edge) seconds = STYLE_SECONDS[style];
+    // A Scene Style runs its own length, so it moves at the speed it was designed for. Opening and closing scenes keep theirs.
+    if (style && !edge && (reveal || !frame.useAiMotion)) seconds = STYLE_SECONDS[style];
     // AI clip, then the whole style at its normal speed (the 0.5 s is what the near-cut join takes off).
     if (aiStyle) seconds = CLIP_SECONDS + (reveal ? AI_WIPE_SECONDS : 0) + STYLE_SECONDS[aiStyle] + CROSSFADE - CUT;
     frame.sceneBaseSeconds = seconds;
