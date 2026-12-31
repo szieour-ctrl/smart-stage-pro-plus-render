@@ -7,9 +7,9 @@ const { DEMO_MOTION_TEMPLATES } = require("../src/lib/klingMotion");
 const job = { demoMotion: true };
 const frame = { remoteImageUrl: "https://x/photo.jpg", roomType: "kitchen", localPath: "/tmp/p.jpg" };
 
-test("every demo AI Motion is a preset with its own shutter", () => {
+test("the closing transitions take turns, Flash Pop included, with no downward curtain", () => {
   assert.strictEqual(Object.keys(DEMO_MOTION_TEMPLATES).length, 16);
-  for (const key of Object.keys(DEMO_MOTION_TEMPLATES)) assert.ok(P.SHUTTERS[key], key);
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map(P.shutterFor), ["iris", "side", "two_blade", "flash", "iris"]);
 });
 
 test("only demo jobs get preset scenes, standalone or as a Room Reveal continuation", () => {
@@ -129,4 +129,15 @@ test("AI scenes end on a calm zoom with a different transition each time, and an
   const scenes = [0, 1, 2, 3].map((turn) => P.scenePlan({ preset: "cinematic_push", frame: reveal, clipPath: "c.mp4", turn }).scenes[0]);
   assert.strictEqual(new Set(scenes.map((s) => s.handover)).size, 4);
   assert.ok(scenes.every((s) => s.calm_zoom === 1.6 && s.style === "ai_zoom" && s.reveal === "right_left"));
+});
+
+test("a Scene Style after an AI movement gets its full length, single and Room Reveal", () => {
+  const job = { demoMotion: true };
+  const single = { useAiMotion: true, klingMotionPreset: "cinematic_push", continuationPreset: "split_open", roomType: "living" };
+  const reveal = { useRevealEffect: true, isBeforeAfter: true, beforeLocalPath: "b.png", revealEngine: "kling", endMotion: "cinematic_push",
+    revealPreset: "classic_reveal", continuationPreset: "wipe_zoom", roomType: "living" };
+  P.setSceneLengths(job, [single, reveal]);
+  assert.deepStrictEqual([single.sceneBaseSeconds, reveal.sceneBaseSeconds], [10.5, 10.6]);
+  const s = P.scenePlan({ preset: "cinematic_push", frame: single, clipPath: "c.mp4" }).scenes[0];
+  assert.deepStrictEqual([s.style, s.style_after_clip, s.calm_zoom], ["split_open", true, null]);
 });

@@ -401,6 +401,9 @@ async function processRenderJob(job) {
       pendingKling.set(i, pending);
     });
 
+    // Frames the scene engine draws, in order: their closing transitions take turns.
+    const sceneOrder = localFrames.map((f, i) => (presetScene.presetFor(job, f) || f.sceneStyle ? i : -1)).filter((i) => i >= 0);
+
     for (let i = 0; i < localFrames.length; i++) {
       const frame = localFrames[i];
       let clipPath;
@@ -409,7 +412,7 @@ async function processRenderJob(job) {
       if (preset || frame.sceneStyle) {
         const scene = {
           preset, frame, cleanMode, seen: sceneFeatures.get(i), isFirst: i === 0, isLast: i === localFrames.length - 1,
-          turn: presetFrames.findIndex((p) => p.i === i), shutterIn,
+          turn: presetFrames.findIndex((p) => p.i === i), shutterTurn: sceneOrder.indexOf(i), shutterIn,
         };
         let aiDelivered = false;
         try {
@@ -433,8 +436,10 @@ async function processRenderJob(job) {
         const seconds = presetScene.clipSeconds(frame, scene.isLast);
         const tall = presetScene.verticalSeconds(frame, scene.isLast); // read before durationSeconds changes
         frame.durationSeconds = tall; // the 9:16 Ken Burns version stays on screen as long as this scene
-        vCutAfter[i] = !preset && !scene.isLast;
-        verticalSpecs[i] = !preset ? { kind: "scene", plan: presetScene.scenePlan({ ...scene, clipPath: null }) } : frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
+        // A chosen style after an AI movement also shows in 9:16, drawn from the photo like every other tall scene.
+        const tallScene = !preset || !!frame.aiStyle;
+        vCutAfter[i] = tallScene && !scene.isLast;
+        verticalSpecs[i] = tallScene ? { kind: "scene", plan: presetScene.scenePlan({ ...scene, clipPath: null }) } : frame.isBeforeAfter && frame.beforeLocalPath && (preset || frame.useRevealEffect)
           ? {
               kind: "reveal", presetKey: REVEAL_PRESETS[frame.revealPreset] ? frame.revealPreset : "classic_reveal",
               openerMotion: REVEAL_PRESETS[frame.revealPreset]?.openerMotion || REVEAL_PRESETS.classic_reveal.openerMotion,
@@ -748,7 +753,7 @@ async function processRenderJob(job) {
         }
       }
       clipPaths.push(clipPath);
-      shutterIn = cutAfter[i] ? presetScene.shutterFor(preset, frame) : null;
+      shutterIn = cutAfter[i] ? presetScene.shutterFor(sceneOrder.indexOf(i)) : null;
       vRendererForAbort = vRenderer;
       if (vRenderer) vRenderer.enqueue(i, verticalSpecs[i] || { kind: "kb" });
     }

@@ -9,18 +9,14 @@ const { identifyFeatures } = require("./cinematicVision");
 
 const SCENE_SECONDS = 7;
 const AI_REVEAL_SECONDS = 9; // Sam, Dec 30: AI Room Reveal scenes run 9 s
+const AI_WIPE_SECONDS = 2.1; // the Original holds 1.5 s, then wipes for 0.6 s
 const AI_ZOOM_MAX = 1.6;     // the calm zoom after an AI clip, as in the sample Sam approved
 const CLIP_SECONDS = 3;
 const CROSSFADE = 0.6; // assemble.js's cross-fade between clips
 const CUT = 0.1;       // assemble.js's join after a shutter
 
-// The shutter each approved preview ends on; the four without a preview take the remaining looks in turn.
-const SHUTTERS = {
-  architectural_glide: "iris", cinematic_push: "vertical", corner_to_corner_drift: "side", crane_down: "two_blade",
-  crane_up: "flash", drone_boom_up: "iris", floating_camera_drift: "vertical", luxury_drift: "side",
-  orbit_arc: "iris", pan_zoom_reveal: "side", parallax_push: "flash", rack_focus: "iris",
-  pull_back_wide: "two_blade", fireplace_flicker: "vertical", water_motion: "side", outdoor_breeze: "flash",
-};
+// Sam, Dec 31: the closing transition takes turns, Flash Pop included. The downward black curtain is out.
+const SHUTTERS = ["iris", "side", "two_blade", "flash"];
 const WIPES = { classic_reveal: "right_left", luxury_drift: "bloom", cinematic_reveal: "smooth_left" };
 // Clip-to-photo transitions, taken in turn so neighboring AI scenes differ.
 const HANDOVERS = ["zoom", "swipe", "defocus", "lift"];
@@ -45,20 +41,27 @@ function styleFor(job, frame) {
   return key === "half_half" && !reveal ? null : key; // half and half needs a pair
 }
 
+// The scene style picked to play after an AI movement. It travels in continuationPreset, which AI Motion presets
+// do not otherwise use (addContinuationMotion is false). Half and Half is a before-and-after wipe, so it is not offered.
+function aiStyleFor(job, frame) {
+  const key = frame.continuationPreset;
+  if (!presetFor(job, frame) || frame.addContinuationMotion || key === "half_half") return null;
+  return Object.prototype.hasOwnProperty.call(STYLE_SECONDS, key) ? key : null;
+}
+
 const sceneSeconds = (frame) =>
   (frame.sceneBaseSeconds || SCENE_SECONDS) + (frame.introOutroPaddingSeconds || 0) + (frame.narrationClipPaddingSeconds || 0);
 
 // ── THE EIGHT PROTOTYPE STYLES (Sam's before-and-after sample, Dec 30) ──
 // ai_zoom is the AI Motion scene. The rest serve every other demo scene, with their own wipe on a Room Reveal.
 const STYLE_SECONDS = { kb_zoom: 7, feature_four: 7, split_open: 7, bloom: 6, half_half: 6, wipe_zoom: 5, diagonal_snap: 5 };
-const STYLE_SHUTTERS = { kb_zoom: "iris", feature_four: "side", wipe_zoom: "vertical", split_open: "vertical", diagonal_snap: "two_blade", bloom: "iris", half_half: "side" };
-const shutterFor = (preset, frame) => SHUTTERS[preset] || STYLE_SHUTTERS[frame.sceneStyle] || "iris";
+const shutterFor = (turn) => SHUTTERS[turn % SHUTTERS.length];
 
 // ── SCENE LENGTHS (the Crete Island storyboard, Dec 30) ──
 // Opening, closing, AI Motion and a main room's first view 7 s; kitchen and bath 6 s; a Room Reveal
 // runs as long as its style;
 // another view of the room just shown, utility spaces and Hero Shots 5 s.
-const LONG_ROOMS = new Set(["exterior", "living", "dining", "bedroom"]);
+const LONG_ROOMS = new Set(["exterior", "openplan", "living", "dining", "bedroom"]);
 const SHORT_WIDE = new Set(["kitchen", "bathroom"]);
 function setSceneLengths(job, frames) {
   if (job.demoMotion !== true) return;
@@ -66,6 +69,8 @@ function setSceneLengths(job, frames) {
   frames.forEach((frame, i) => {
     const style = styleFor(job, frame);
     if (style) frame.sceneStyle = style;
+    const aiStyle = aiStyleFor(job, frame);
+    if (aiStyle) frame.aiStyle = aiStyle;
     if (frame.isHeroShot) { frame.sceneBaseSeconds = frame.durationSeconds = 5; return; }
     const reveal = !!(frame.useRevealEffect && frame.isBeforeAfter && frame.beforeLocalPath);
     const edge = i === 0 || i === frames.length - 1;
@@ -78,6 +83,8 @@ function setSceneLengths(job, frames) {
     if (reveal && presetFor(job, frame)) seconds = AI_REVEAL_SECONDS;
     // A style reveal runs its style's length, except when it opens or closes the video.
     if (reveal && style && !edge) seconds = STYLE_SECONDS[style];
+    // AI clip, then the whole style at its normal speed (the 0.5 s is what the near-cut join takes off).
+    if (aiStyle) seconds = CLIP_SECONDS + (reveal ? AI_WIPE_SECONDS : 0) + STYLE_SECONDS[aiStyle] + CROSSFADE - CUT;
     frame.sceneBaseSeconds = seconds;
     // Ken Burns scenes read durationSeconds. Transformations keep their own AI length.
     if (!reveal && !frame.useAiMotion) frame.durationSeconds = seconds;
@@ -159,10 +166,10 @@ async function findFeatures(frames, apiKey, identify = identifyFeatures) {
   return found;
 }
 
-function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, turn = 0, shutterIn = null }) {
+function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, turn = 0, shutterTurn = 0, shutterIn = null }) {
   const pair = hasPair(frame); // the Original shows only when Room Reveal is selected
   const recomposed = !!clipPath && SECOND_IMAGE.has(preset);
-  const style = clipPath ? "ai_zoom" : (frame.sceneStyle || "kb_zoom");
+  const style = frame.aiStyle || (clipPath ? "ai_zoom" : (frame.sceneStyle || "kb_zoom"));
   // AI scenes and Cinematic use the subscriber's wipe; Classic and Luxury keep the style's own.
   const ownWipe = !!frame.sceneStyle && frame.revealPreset !== "cinematic_reveal";
   // Without clean copies the enhanced badge is already part of the photo.
@@ -180,10 +187,11 @@ function scenePlan({ preset, frame, clipPath, seen, cleanMode, isFirst, isLast, 
       reveal_hold: pair ? 1.5 : null,
       original_tag: pair,
       // These clips do not begin on the plain photo, so no camera move runs ahead of them.
-      open_on_clip: preset === "rack_focus" || preset === "pull_back_wide",
-      calm_zoom: clipPath ? AI_ZOOM_MAX : null, // one slow zoom to the top feature, after whichever transition
+      open_on_clip: !!frame.aiStyle || preset === "rack_focus" || preset === "pull_back_wide",
+      style_after_clip: !!(clipPath && frame.aiStyle), // the chosen style's own moves follow the clip
+      calm_zoom: clipPath && !frame.aiStyle ? AI_ZOOM_MAX : null, // one slow zoom to the top feature, after whichever transition
       handover: HANDOVERS[turn % HANDOVERS.length],
-      shutter: shutterFor(preset, frame),
+      shutter: shutterFor(shutterTurn),
       shutter_in: shutterIn,
       shutter_out: !isLast,
       direction: isFirst ? 1 : -1,
@@ -197,4 +205,4 @@ async function renderScene(args, workDir, index, render = renderCinematicPlan) {
   return path;
 }
 
-module.exports = { styleFor, presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };
+module.exports = { aiStyleFor, styleFor, presetFor, sceneSeconds, clipSeconds, verticalSeconds, shutterFor, setSceneLengths, clipRequest, startClip, secondImage, findFeatures, framing, scenePlan, renderScene, SHUTTERS, WIPES, HANDOVERS, SECOND_IMAGE, STYLE_SECONDS };
