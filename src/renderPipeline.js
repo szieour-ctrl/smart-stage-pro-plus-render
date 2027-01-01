@@ -125,6 +125,8 @@ async function processRenderJob(job) {
     const localFrames = await downloadFrames(job.frames, workDir);
     console.log(`[${job.jobId}] Downloaded ${localFrames.length} frames.`);
 
+    if (job.demoMotion === true) for (const f of localFrames) f.keepInFrame = true;
+
     // ── Clean-copy / native 9:16 mode ────────────────────────────────────
     // Active only when EVERY frame carries a badgeType (video-job.js sends it
     // together with the unbadged staged image). Legacy payloads (no badgeType)

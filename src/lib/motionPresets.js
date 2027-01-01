@@ -174,6 +174,8 @@ function applyMotionPreset(frame, workDir, startZoom = 1.0) {
     if (frame.vertical && frame.focal && Number.isFinite(frame.focal.fx)) {
       args.push("--focal", `${frame.focal.fx.toFixed(4)},${Number.isFinite(frame.focal.fy) ? frame.focal.fy.toFixed(4) : "0.5"}`);
     }
+    // Demo account: camera moves never travel past the edge of the photo.
+    if (frame.keepInFrame) args.push("--keep-in-frame");
     // Fixed AB 723 badge overlay (clean-copy architecture). Never combined
     // with labelText — the "Original" opener carries no disclosure badge.
     if (frame.badgePngPath && !frame.labelText) {

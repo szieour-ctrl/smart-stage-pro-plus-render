@@ -122,6 +122,7 @@ def parse_args():
                    help="Subject focal point as 'fx,fy' fractions of the photo")
     # Fixed compliance badge overlay (clean-copy approach). All optional.
     p.add_argument("--x264-preset", default="fast", dest="x264_preset")
+    p.add_argument("--keep-in-frame", action="store_true")
     p.add_argument("--badge-png", default=None, dest="badge_png")
     p.add_argument("--badge-w-frac", type=float, default=0.30, dest="badge_w_frac")
     p.add_argument("--badge-left-frac", type=float, default=0.02, dest="badge_left_frac")
@@ -652,6 +653,16 @@ def render_frame(img, zoom, pan_x_frac, pan_y_frac, out_w, out_h):
     )
 
 
+def keep_in_frame(zoom, pan_x_frac, pan_y_frac):
+    """
+    Limit the pan to the spare margin the current zoom leaves, so the crop window
+    never leaves the photo (which smears the edge pixels into stripes).
+    Demo account only until released (--keep-in-frame).
+    """
+    limit = max(0.0, (1.0 - 1.0 / zoom) / 2.0)
+    return (zoom, min(limit, max(-limit, pan_x_frac)), min(limit, max(-limit, pan_y_frac)))
+
+
 # ── LABEL BADGE ───────────────────────────────────────────────────────────────
 
 def draw_label_badge(frame, text):
@@ -759,6 +770,8 @@ def main():
     else:
         img   = load_and_crop(args.source, out_w, out_h)
         curve = build_motion_curve(args.preset, n_frames, args.start_zoom)
+        if args.keep_in_frame:
+            curve = [keep_in_frame(*c) for c in curve]
         ending_zoom = curve[-1][0]
         frames_iter = ((c, None) for c in curve)
 
