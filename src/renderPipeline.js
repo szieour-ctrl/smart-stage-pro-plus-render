@@ -95,6 +95,127 @@ const revealOutcome = (frame, i, aiDelivered) => ({
   outcome: aiDelivered ? "kling" : "ken_burns_fallback",
 });
 
+// Every clip's length before it is rendered: demo scene lengths, then the narration padding. The voice check uses the
+// same function, so what it measures is what the render produces.
+function setClipLengths(job, localFrames) {
+  presetScene.setSceneLengths(job, localFrames); // demo: 5, 6 and 7 s scenes; padding is added below
+  const NARRATION_INTRO_PADDING_SECONDS = 6;
+  // RAISED to 15 (July 18, 2026 — Sam's call: stop budgeting the two
+  // frames that matter most — the user's chosen opening and closing
+  // shots — against average-case timing math, and give them enough
+  // slack to work even in the worst case). 12s was technically enough
+  // against the AVERAGE measured natural pace (~150 wpm across all
+  // renders so far), but the real range has been 111-174 wpm depending
+  // on sentence content — budgeting against the average left almost no
+  // margin on a naturally slower read. At the observed FLOOR (~110
+  // wpm), the outro's real content (one room/exterior detail + the
+  // full address + an original CTA, ~28 words) needs ~15.3s of actual
+  // speech. 15s of padding gives real margin above that, not just
+  // technical sufficiency — the goal is this segment fitting at
+  // NATURAL pace (speed=1.0) without ever needing speed correction to
+  // bail it out, since correction has already been observed to
+  // silently fail to shorten anything in at least one real case.
+  // CORRECTED to 9 (July 18, 2026 — Sam's real math check: 15s was
+  // wrong, derived from the pace FLOOR the same way the old global
+  // rate was, and it showed up as ~7.6s of unintended dead air on a
+  // real script). Base room durations already fit an ordinary one-
+  // sentence description reasonably (confirmed: a segment with NO
+  // extra padding landed almost exactly on target on a real script).
+  // This padding should only cover the EXTRA content beyond that — an
+  // address (~7 words) plus an original CTA (~10 words) ≈ 17 extra
+  // words. At SPEAKING_RATE_WORDS_PER_MINUTE (130), that's ~7.8s of
+  // real extra speech, plus a small margin — not a full re-derivation
+  // of the whole segment's duration from zero.
+  // RAISED to 10.5 (this session — Sam's explicit request: +1.5s more
+  // for the CTA specifically, on top of everything else this segment
+  // already gets — the address-shortening (street only, no city/state)
+  // and the CTA-specific pace correction in narrationGen.js's
+  // wordTargets computation). All three land together: less content to
+  // say, a more realistic pace assumption for that content, and more
+  // real time to say it in.
+  // RAISED to 12 (this session — Sam's explicit request, second round:
+  // +1.5s more again, on top of the previous +1.5s raise. Sam's own
+  // real-world comparison: the intro (9s padding) finishes narration
+  // with ~6s of unused time before the next clip starts, while the
+  // outro has been consistently tight across multiple rounds of fixes
+  // (address shortening, CTA-specific pace correction, dropping
+  // unfittable closing lines) — the two are not currently symmetric,
+  // and outro genuinely needs more room, not just better budgeting.
+  // RAISED to 17 (this session — Sam's explicit request: +5s more,
+  // paired with -3s taken from intro above — a real rebalance, not
+  // just growing both numbers independently).
+  const NARRATION_OUTRO_PADDING_SECONDS = 17;
+  if (job.wantsNarration && localFrames.length > 0) {
+    const first = localFrames[0];
+    first.durationSeconds = resolveDuration(first) + NARRATION_INTRO_PADDING_SECONDS;
+    // FIX (July 18, 2026 — real render, narration cut off ~2-3s before
+    // the video's true end): frame.durationSeconds is only read by the
+    // standard (non-reveal) branch of the frame loop below. The Reveal
+    // Presets branch ALWAYS renders at the fixed REVEAL_OPENER_DURATION/
+    // REVEAL_CONTINUATION_DURATION phase lengths and never looked at
+    // frame.durationSeconds at all — so when the padded clip landed on
+    // a Room Reveal frame, the padding was silently discarded and the
+    // clip rendered at its bare ~5.1s length instead of the intended
+    // ~10-11s. Confirmed from a real render log: the outro segment got
+    // only a 2.62s narration window (5.12s bare clip minus crossfade/
+    // end-buffer overhead) instead of the ~7.6s a properly-padded clip
+    // would have given it — a 20-word closing line needed 7.39s even at
+    // max speed correction, so most of it played past the video's end.
+    // introOutroPaddingSeconds is a separate field specifically so the
+    // reveal branch can add it to REVEAL_CONTINUATION_DURATION without
+    // needing to reverse-engineer it back out of durationSeconds.
+    first.introOutroPaddingSeconds = NARRATION_INTRO_PADDING_SECONDS;
+    // Guard against localFrames.length === 1: first and last would be
+    // the SAME object reference, so padding both would silently double
+    // it on a single-clip video. Only pad the last clip separately when
+    // there's genuinely more than one.
+    if (localFrames.length > 1) {
+      const last = localFrames[localFrames.length - 1];
+      last.durationSeconds = resolveDuration(last) + NARRATION_OUTRO_PADDING_SECONDS;
+      last.introOutroPaddingSeconds = NARRATION_OUTRO_PADDING_SECONDS;
+      // NEW (Sam's request — outro end motion): flags the last clip for
+      // resolvePreset() in motionPresets.js, which defaults it to the
+      // calm "float" preset instead of whatever directional preset its
+      // room type would normally get — only takes effect if the user
+      // left it on "auto"; an explicit user choice still wins. Note:
+      // this doesn't apply when the last clip is a Reveal Preset frame,
+      // since the reveal branch always passes an explicit endMotion,
+      // never "auto" — isOutro's float fallback is a non-issue there.
+      last.isOutro = true;
+    }
+    console.log(`[${job.jobId}] Narration on — padded clip 1 by ${NARRATION_INTRO_PADDING_SECONDS}s (intro)${localFrames.length > 1 ? ` and last clip by ${NARRATION_OUTRO_PADDING_SECONDS}s (outro — room+address+CTA needs real room)` : ""}.`);
+  }
+
+  // NEW (Sam's request, July 18, 2026 — real render, CTA still cut off
+  // even after the reveal-padding fix above: "Come see it in person,
+  // and make this home..." got truncated mid-sentence, and the opening
+  // clip had time to spare while others were squeezed). Sam's call:
+  // stop trying to shave narration to fit ever-tighter windows via
+  // ElevenLabs speed correction, and instead give EVERY clip — not
+  // just the padded first/last — flat extra breathing room. Stacks on
+  // top of the +5s intro/outro padding above (so first/last end up
+  // with +5.8s total, everything else +0.8s). In a 20-frame video that's
+  // 20 * 0.8 = 16s of added total runtime — an explicit, deliberate
+  // tradeoff Sam chose, not something to re-optimize away later without
+  // asking him first.
+  //
+  // Runs AFTER the intro/outro block on purpose: resolveDuration(frame)
+  // returns frame.durationSeconds if already set (motionPresets.js),
+  // so first/last correctly stack on top of their existing +5s instead
+  // of this loop overwriting it.
+  const NARRATION_CLIP_PADDING_SECONDS = 0.8;
+  if (job.wantsNarration) {
+    for (const frame of localFrames) {
+      frame.durationSeconds = resolveDuration(frame) + NARRATION_CLIP_PADDING_SECONDS;
+      // Separate field (mirrors introOutroPaddingSeconds) so the Reveal
+      // Presets branch — which never reads frame.durationSeconds — can
+      // still add this to its continuation phase.
+      frame.narrationClipPaddingSeconds = NARRATION_CLIP_PADDING_SECONDS;
+    }
+    console.log(`[${job.jobId}] Narration breathing-room padding: +${NARRATION_CLIP_PADDING_SECONDS}s applied to all ${localFrames.length} clips.`);
+  }
+}
+
 async function processRenderJob(job) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `job-${job.jobId}-`));
 
@@ -215,122 +336,7 @@ async function processRenderJob(job) {
     // kept needing more room across several rounds of fixes — this
     // moves 3 of that surplus over rather than growing total video
     // length further.
-    presetScene.setSceneLengths(job, localFrames); // demo: 5, 6 and 7 s scenes; padding is added below
-    const NARRATION_INTRO_PADDING_SECONDS = 6;
-    // RAISED to 15 (July 18, 2026 — Sam's call: stop budgeting the two
-    // frames that matter most — the user's chosen opening and closing
-    // shots — against average-case timing math, and give them enough
-    // slack to work even in the worst case). 12s was technically enough
-    // against the AVERAGE measured natural pace (~150 wpm across all
-    // renders so far), but the real range has been 111-174 wpm depending
-    // on sentence content — budgeting against the average left almost no
-    // margin on a naturally slower read. At the observed FLOOR (~110
-    // wpm), the outro's real content (one room/exterior detail + the
-    // full address + an original CTA, ~28 words) needs ~15.3s of actual
-    // speech. 15s of padding gives real margin above that, not just
-    // technical sufficiency — the goal is this segment fitting at
-    // NATURAL pace (speed=1.0) without ever needing speed correction to
-    // bail it out, since correction has already been observed to
-    // silently fail to shorten anything in at least one real case.
-    // CORRECTED to 9 (July 18, 2026 — Sam's real math check: 15s was
-    // wrong, derived from the pace FLOOR the same way the old global
-    // rate was, and it showed up as ~7.6s of unintended dead air on a
-    // real script). Base room durations already fit an ordinary one-
-    // sentence description reasonably (confirmed: a segment with NO
-    // extra padding landed almost exactly on target on a real script).
-    // This padding should only cover the EXTRA content beyond that — an
-    // address (~7 words) plus an original CTA (~10 words) ≈ 17 extra
-    // words. At SPEAKING_RATE_WORDS_PER_MINUTE (130), that's ~7.8s of
-    // real extra speech, plus a small margin — not a full re-derivation
-    // of the whole segment's duration from zero.
-    // RAISED to 10.5 (this session — Sam's explicit request: +1.5s more
-    // for the CTA specifically, on top of everything else this segment
-    // already gets — the address-shortening (street only, no city/state)
-    // and the CTA-specific pace correction in narrationGen.js's
-    // wordTargets computation). All three land together: less content to
-    // say, a more realistic pace assumption for that content, and more
-    // real time to say it in.
-    // RAISED to 12 (this session — Sam's explicit request, second round:
-    // +1.5s more again, on top of the previous +1.5s raise. Sam's own
-    // real-world comparison: the intro (9s padding) finishes narration
-    // with ~6s of unused time before the next clip starts, while the
-    // outro has been consistently tight across multiple rounds of fixes
-    // (address shortening, CTA-specific pace correction, dropping
-    // unfittable closing lines) — the two are not currently symmetric,
-    // and outro genuinely needs more room, not just better budgeting.
-    // RAISED to 17 (this session — Sam's explicit request: +5s more,
-    // paired with -3s taken from intro above — a real rebalance, not
-    // just growing both numbers independently).
-    const NARRATION_OUTRO_PADDING_SECONDS = 17;
-    if (job.wantsNarration && localFrames.length > 0) {
-      const first = localFrames[0];
-      first.durationSeconds = resolveDuration(first) + NARRATION_INTRO_PADDING_SECONDS;
-      // FIX (July 18, 2026 — real render, narration cut off ~2-3s before
-      // the video's true end): frame.durationSeconds is only read by the
-      // standard (non-reveal) branch of the frame loop below. The Reveal
-      // Presets branch ALWAYS renders at the fixed REVEAL_OPENER_DURATION/
-      // REVEAL_CONTINUATION_DURATION phase lengths and never looked at
-      // frame.durationSeconds at all — so when the padded clip landed on
-      // a Room Reveal frame, the padding was silently discarded and the
-      // clip rendered at its bare ~5.1s length instead of the intended
-      // ~10-11s. Confirmed from a real render log: the outro segment got
-      // only a 2.62s narration window (5.12s bare clip minus crossfade/
-      // end-buffer overhead) instead of the ~7.6s a properly-padded clip
-      // would have given it — a 20-word closing line needed 7.39s even at
-      // max speed correction, so most of it played past the video's end.
-      // introOutroPaddingSeconds is a separate field specifically so the
-      // reveal branch can add it to REVEAL_CONTINUATION_DURATION without
-      // needing to reverse-engineer it back out of durationSeconds.
-      first.introOutroPaddingSeconds = NARRATION_INTRO_PADDING_SECONDS;
-      // Guard against localFrames.length === 1: first and last would be
-      // the SAME object reference, so padding both would silently double
-      // it on a single-clip video. Only pad the last clip separately when
-      // there's genuinely more than one.
-      if (localFrames.length > 1) {
-        const last = localFrames[localFrames.length - 1];
-        last.durationSeconds = resolveDuration(last) + NARRATION_OUTRO_PADDING_SECONDS;
-        last.introOutroPaddingSeconds = NARRATION_OUTRO_PADDING_SECONDS;
-        // NEW (Sam's request — outro end motion): flags the last clip for
-        // resolvePreset() in motionPresets.js, which defaults it to the
-        // calm "float" preset instead of whatever directional preset its
-        // room type would normally get — only takes effect if the user
-        // left it on "auto"; an explicit user choice still wins. Note:
-        // this doesn't apply when the last clip is a Reveal Preset frame,
-        // since the reveal branch always passes an explicit endMotion,
-        // never "auto" — isOutro's float fallback is a non-issue there.
-        last.isOutro = true;
-      }
-      console.log(`[${job.jobId}] Narration on — padded clip 1 by ${NARRATION_INTRO_PADDING_SECONDS}s (intro)${localFrames.length > 1 ? ` and last clip by ${NARRATION_OUTRO_PADDING_SECONDS}s (outro — room+address+CTA needs real room)` : ""}.`);
-    }
-
-    // NEW (Sam's request, July 18, 2026 — real render, CTA still cut off
-    // even after the reveal-padding fix above: "Come see it in person,
-    // and make this home..." got truncated mid-sentence, and the opening
-    // clip had time to spare while others were squeezed). Sam's call:
-    // stop trying to shave narration to fit ever-tighter windows via
-    // ElevenLabs speed correction, and instead give EVERY clip — not
-    // just the padded first/last — flat extra breathing room. Stacks on
-    // top of the +5s intro/outro padding above (so first/last end up
-    // with +5.8s total, everything else +0.8s). In a 20-frame video that's
-    // 20 * 0.8 = 16s of added total runtime — an explicit, deliberate
-    // tradeoff Sam chose, not something to re-optimize away later without
-    // asking him first.
-    //
-    // Runs AFTER the intro/outro block on purpose: resolveDuration(frame)
-    // returns frame.durationSeconds if already set (motionPresets.js),
-    // so first/last correctly stack on top of their existing +5s instead
-    // of this loop overwriting it.
-    const NARRATION_CLIP_PADDING_SECONDS = 0.8;
-    if (job.wantsNarration) {
-      for (const frame of localFrames) {
-        frame.durationSeconds = resolveDuration(frame) + NARRATION_CLIP_PADDING_SECONDS;
-        // Separate field (mirrors introOutroPaddingSeconds) so the Reveal
-        // Presets branch — which never reads frame.durationSeconds — can
-        // still add this to its continuation phase.
-        frame.narrationClipPaddingSeconds = NARRATION_CLIP_PADDING_SECONDS;
-      }
-      console.log(`[${job.jobId}] Narration breathing-room padding: +${NARRATION_CLIP_PADDING_SECONDS}s applied to all ${localFrames.length} clips.`);
-    }
+    setClipLengths(job, localFrames);
 
     // Demo, Jan 1 2027: the subscriber's approved script is recorded before any picture is made. A failure here fails
     // the job (every charge is returned) rather than delivering a video that says something else.
@@ -967,5 +973,4 @@ async function processRenderJob(job) {
   }
 }
 
-module.exports = { processRenderJob };
-
+module.exports = { processRenderJob, setClipLengths, NARRATION_VOICE_LIBRARY };

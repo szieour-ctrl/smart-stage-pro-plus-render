@@ -14,7 +14,9 @@ const os = require("os");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
-const { processRenderJob } = require("./renderPipeline");
+const { processRenderJob, setClipLengths, NARRATION_VOICE_LIBRARY } = require("./renderPipeline");
+const narrationCheck = require("./lib/narrationCheck");
+const approvedNarration = require("./lib/approvedNarration");
 const { processCorrectBatch, correctOneImage } = require("./lib/correctPipeline");
 const { createStoredCorrect } = require("./lib/storedCorrect");
 const { generateLtxContinuationClip } = require("./lib/ltxMotion");
@@ -201,6 +203,23 @@ app.post("/render", requireSecret, async (req, res) => {
     .finally(() => {
       activeJobs.delete(job.jobId);
     });
+});
+
+// ── VOICE CHECK ───────────────────────────────────────────────────────────
+// Records the approved script and reports whether each group fits. No video. Only the demo account's site calls this.
+app.post("/narration-check", requireSecret, (req, res) => {
+  const job = req.body;
+  if (!Array.isArray(job.frames) || !job.frames.length || !job.wantsNarration || !job.approvedNarration) {
+    return res.status(400).json({ error: "Missing frames or approved narration" });
+  }
+  const { id } = narrationCheck.start(job, { setClipLengths, voices: NARRATION_VOICE_LIBRARY, record: approvedNarration.record, apiKey: process.env.ELEVENLABS_API_KEY });
+  res.status(202).json({ checkId: id });
+});
+
+app.get("/narration-check/:id", requireSecret, (req, res) => {
+  const result = narrationCheck.status(req.params.id);
+  if (!result) return res.status(404).json({ error: "Not found" });
+  res.json(result);
 });
 
 // ── SMART CORRECT BATCH ENDPOINT (SUPERSEDED for the browser-facing flow

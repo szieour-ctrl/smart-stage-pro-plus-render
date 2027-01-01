@@ -9,6 +9,7 @@ const presetScene = require("./presetScene");
 const { resolveDuration } = require("./motionPresets");
 const { demoClipSeconds, isDemoAiMotion } = require("./klingMotion");
 const { textForVoice } = require("./narrationGen");
+const { cached } = require("./narrationCache");
 const { probeDuration, computeClipTimeline, REVEAL_OPENER_DURATION, REVEAL_CONTINUATION_DURATION, REVEAL_WIPE_DURATION, NARRATION_END_BUFFER_SECONDS } = require("./assemble");
 
 const MODEL = "eleven_v4";   // the model the renderer already narrates with
@@ -139,22 +140,31 @@ function passagesFrom(approved, frameCount, address) {
 }
 
 // Record, check and align. Returns place(timeline), which puts the recordings on the rendered video.
-async function record({ job, frames, voiceId, workDir, apiKey, synth = speak, probe = probeDuration }) {
+async function record({ job, frames, voiceId, workDir, apiKey, synth = cached(speak, MODEL), probe = probeDuration }) {
   if (!voiceId) throw new Error(`Voice "${job.voiceKey}" is not configured with a real ElevenLabs voice_id.`);
   const passages = passagesFrom(job.approvedNarration, frames.length, job.address || null);
   const takes = [];
   for (let i = 0; i < passages.length; i++) {   // one at a time: the voice service limits concurrent requests
     const p = passages[i];
     if (!p.voice) { takes.push(null); continue; }
-    const { audio, alignment } = await synth(p.voice, voiceId, apiKey);
+    const { audio, alignment, reused } = await synth(p.voice, voiceId, apiKey);
     const audioPath = path.join(workDir, `approved_narration_${i}.mp3`);
     fs.writeFileSync(audioPath, audio);
     const seconds = await probe(audioPath);
-    takes.push({ audioPath, seconds, time: timing(alignment, p.voice.length, seconds) });
+    takes.push({ audioPath, seconds, reused: !!reused, time: timing(alignment, p.voice.length, seconds) });
   }
+  // What each group needs and has, for the voice check and for the failure message.
+  const groupsReport = (timeline) => {
+    const total = timeline[timeline.length - 1].startTime + timeline[timeline.length - 1].duration;
+    return passages.map((p, i) => {
+      const next = passages[i + 1];
+      const window = (next ? timeline[next.first].startTime : total - NARRATION_END_BUFFER_SECONDS) - timeline[p.first].startTime;
+      return { name: p.name, needed: takes[i] ? Math.round(takes[i].time.end * 10) / 10 : 0, window: Math.round(window * 10) / 10 };
+    });
+  };
   const fits = (timeline) => {
     const bad = conflicts(passages, takes, timeline);
-    if (bad.length) throw new Error(conflictMessage(bad));
+    if (bad.length) throw Object.assign(new Error(conflictMessage(bad)), { report: groupsReport(timeline) });
   };
   const planned = () => { const { durations, cuts } = plannedClips(job, frames); return computeClipTimeline(durations, cuts); };
   fits(planned());
@@ -162,6 +172,9 @@ async function record({ job, frames, voiceId, workDir, apiKey, synth = speak, pr
   fits(planned());
   return {
     shifts,
+    report: groupsReport(planned()),
+    reused: takes.filter((t) => t && t.reused).length,
+    recorded: takes.filter((t) => t && !t.reused).length,
     measured: takes.every((t) => !t || t.time.measured),
     script: passages.map((p) => p.script).filter(Boolean).join(" "),
     place(timeline) {
