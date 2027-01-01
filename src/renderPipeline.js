@@ -17,6 +17,7 @@ const { downloadFrames } = require("./lib/downloadFrames");
 const { applyMotionPreset, resolveDuration } = require("./lib/motionPresets");
 const { badgePathFor } = require("./lib/badgeAssets");
 const { computeFocals, createVerticalRenderer } = require("./lib/verticalPipeline");
+const approvedNarration = require("./lib/approvedNarration");
 // FULL KLING REVERT (Sep 10, 2026) — ltxMotion.js require() removed
 // entirely. Room Reveal's continuation phase (the last remaining LTX
 // caller in this file) now dispatches to klingMotion.js's
@@ -329,6 +330,16 @@ async function processRenderJob(job) {
         frame.narrationClipPaddingSeconds = NARRATION_CLIP_PADDING_SECONDS;
       }
       console.log(`[${job.jobId}] Narration breathing-room padding: +${NARRATION_CLIP_PADDING_SECONDS}s applied to all ${localFrames.length} clips.`);
+    }
+
+    // Demo, Jan 1 2027: the subscriber's approved script is recorded before any picture is made. A failure here fails
+    // the job (every charge is returned) rather than delivering a video that says something else.
+    let approved = null;
+    if (job.wantsNarration && job.approvedNarration) {
+      approved = await approvedNarration.record({
+        job, frames: localFrames, workDir, voiceId: NARRATION_VOICE_LIBRARY[job.voiceKey], apiKey: process.env.ELEVENLABS_API_KEY,
+      });
+      console.log(`[${job.jobId}] Approved narration recorded${approved.measured ? "" : " (timings estimated)"}; cuts moved: ${JSON.stringify(approved.shifts)}`);
     }
 
     // ── Step 2: Apply motion preset to each frame → individual clips ─────
@@ -775,7 +786,11 @@ async function processRenderJob(job) {
     // than failing the whole job.
     let narrationSegments = [];
     let narrationFullScript = null;
-    if (job.wantsNarration) {
+    if (approved) {
+      const realDurations = await Promise.all(clipPaths.map(probeDuration));
+      narrationSegments = approved.place(computeClipTimeline(realDurations, cutAfter));
+      narrationFullScript = approved.script;
+    } else if (job.wantsNarration) {
       try {
         const realDurations = await Promise.all(clipPaths.map(probeDuration));
         const timeline = computeClipTimeline(realDurations, cutAfter);
